@@ -16,6 +16,7 @@ import PageTransition from "./components/PageTransition";
 import PriceAlertPanel, { usePriceAlerts } from "./components/PriceAlerts";
 import ErrorBoundary from "./components/ErrorBoundary";
 import NotFound from "./components/NotFound";
+import MobileNav from "./components/MobileNav";
 import useNfts from "./hooks/useNfts";
 import useCollection from "./hooks/useCollection";
 import useListings from "./hooks/useListings";
@@ -48,11 +49,27 @@ const EditProfile = lazy(() => import("./components/EditProfile"));
 const NftOfTheWeek = lazy(() => import("./components/NftOfTheWeek"));
 const BundleListing = lazy(() => import("./components/BundleListing"));
 const CreateAuction = lazy(() => import("./components/CreateAuction"));
+const PortfolioTracker = lazy(() => import("./components/PortfolioTracker"));
 
+// ═══ Rich Skeleton Fallbacks (replaces plain "Loading...") ═══
 function LazyFallback() {
   return (
-    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 200, color: "var(--text-dim)", fontFamily: "var(--mono)", fontSize: 11 }}>
-      Loading...
+    <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 16px" }}>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
+        <div className="skeleton" style={{ width: 200, height: 38, borderRadius: 10 }} />
+        <div className="skeleton" style={{ width: 140, height: 38, borderRadius: 10 }} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
+        {Array.from({ length: 8 }, (_, i) => (
+          <div key={i} className="skeleton-card card-reveal" style={{ animationDelay: `${i * 40}ms`, borderRadius: 12, overflow: "hidden" }}>
+            <div className="skeleton skeleton-image" style={{ height: 200 }} />
+            <div className="skeleton-info" style={{ padding: 12 }}>
+              <div className="skeleton skeleton-line" style={{ width: "70%" }} />
+              <div className="skeleton skeleton-line short" />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -73,13 +90,24 @@ function saveCart(items) {
   localStorage.setItem("nakamigos_cart", JSON.stringify(items));
 }
 
-// ═══ Route-based tab mapping ═══
-const VALID_TABS = ["gallery", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "compare", "watchlist", "bids", "alerts", "chat", "history", "sniper"];
+// ═══ Route-based tab mapping (now includes portfolio + deep links) ═══
+const VALID_TABS = ["gallery", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "trade", "watchlist", "bids", "alerts", "chat", "history", "sniper", "portfolio"];
 
 function pathToTab(pathname) {
-  const segment = pathname.replace(/^\//, "").split("/")[0] || "gallery";
+  const segments = pathname.replace(/^\//, "").split("/");
+  const segment = segments[0] || "gallery";
   if (segment === "" || segment === "gallery") return "gallery";
+  // Deep link: /nft/:id
+  if (segment === "nft") return "gallery";
   return VALID_TABS.includes(segment) ? segment : "404";
+}
+
+function extractDeepLinkTokenId(pathname) {
+  const match = pathname.match(/^\/nft\/(\d+)/);
+  if (!match) return null;
+  const id = parseInt(match[1], 10);
+  // Validate token ID is within the collection range (0-19999)
+  return id >= 0 && id < 20000 ? String(id) : null;
 }
 
 // Tab index for keyboard shortcuts
@@ -90,11 +118,18 @@ const TAB_KEYS = {
   "4": "analytics",
   "5": "activity",
   "6": "favorites",
-  "7": "compare",
+  "7": "trade",
   "8": "watchlist",
   "9": "whales",
   "0": "about",
 };
+
+// ═══ Register Service Worker ═══
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
 
 function AppInner() {
   const { theme: themeName, cycleTheme } = useTheme();
@@ -123,9 +158,23 @@ function AppInner() {
   const { play, muted, toggleMute } = useSound();
   const { stats, activities, isLive, isWebSocketConnected } = useCollection();
   const nfts = useNfts();
-  const { listings, listingsLoading, listingsError, listingsSource, refreshListings } = useListings();
+  const { listings, listingsLoading, listingsError, listingsSource, refreshListings, lastRefresh } = useListings();
   const { tier: holderTier, count: holderCount } = useHolderStatus(wallet);
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem("nakamigos_onboarded"));
+
+  // ═══ Deep link: /nft/:id — auto-open modal ═══
+  useEffect(() => {
+    const tokenId = extractDeepLinkTokenId(location.pathname);
+    if (!tokenId) return;
+    // Find token in loaded data
+    const token = nfts.allTokens.find((t) => String(t.id) === tokenId);
+    if (token) {
+      setSelected(token);
+    } else if (nfts.allTokens.length > 0) {
+      // Token not loaded yet — create a minimal stub
+      setSelected({ id: tokenId, name: `Nakamigos #${tokenId}`, attributes: [], image: null });
+    }
+  }, [location.pathname, nfts.allTokens]);
 
   // Scroll listener
   useEffect(() => {
@@ -147,7 +196,6 @@ function AppInner() {
     const scrollToCard = (card) => {
       card?.scrollIntoView({ behavior: "smooth", block: "center" });
       card?.classList.add("keyboard-focus");
-      // Remove focus class from all others
       getCards().forEach(c => { if (c !== card) c.classList.remove("keyboard-focus"); });
     };
 
@@ -155,7 +203,6 @@ function AppInner() {
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-      // Tab number shortcuts
       if (TAB_KEYS[e.key]) {
         e.preventDefault();
         handleTabChange(TAB_KEYS[e.key]);
@@ -164,7 +211,6 @@ function AppInner() {
 
       const key = e.key.toLowerCase();
 
-      // j/k — navigate NFT cards
       if (key === "j" || key === "k") {
         e.preventDefault();
         const cards = getCards();
@@ -179,7 +225,6 @@ function AppInner() {
         return;
       }
 
-      // Enter — open focused card
       if (e.key === "Enter") {
         const cards = getCards();
         const card = cards[focusIndexRef.current];
@@ -210,7 +255,6 @@ function AppInner() {
             setShowKeyboardHelp(false);
           } else {
             setSelected(null);
-            // Clear card focus
             getCards().forEach(c => c.classList.remove("keyboard-focus"));
             focusIndexRef.current = -1;
           }
@@ -222,18 +266,29 @@ function AppInner() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [handleTabChange, play, toggleMute, showKeyboardHelp]);
 
-  const addToast = useCallback((message, type = "info") => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
+  // ═══ Toast system — supports undo actions ═══
+  const addToast = useCallback((message, type = "info", opts = {}) => {
+    const id = Date.now() + Math.random();
+    const createdAt = Date.now();
+    setToasts((prev) => {
+      // Deduplicate: if same message exists in last 500ms, skip
+      if (prev.some((t) => t.message === message && createdAt - t.createdAt < 500)) return prev;
+      return [...prev, { id, message, type, createdAt, ...opts }];
+    });
+    if (!opts.persistent) {
+      setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
+    }
+    return id;
   }, []);
 
-  // Opens the multi-wallet modal
+  const removeToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const handleConnect = useCallback(() => {
     setWalletModalOpen(true);
   }, []);
 
-  // Disconnect and notify
   const handleDisconnect = useCallback(() => {
     disconnect();
     addToast("Wallet disconnected", "info");
@@ -246,7 +301,6 @@ function AppInner() {
         ? prev.filter((id) => id !== tokenId)
         : [...prev, tokenId];
       saveFavorites(next);
-      // Sync to Supabase in background
       if (wallet) {
         if (removing) removeFavoriteRemote(wallet, tokenId);
         else addFavoriteRemote(wallet, tokenId);
@@ -271,7 +325,6 @@ function AppInner() {
   const addToCart = useCallback((nft) => {
     setCart(prev => {
       if (prev.find(n => n.id === nft.id)) return prev;
-      // Merge listing order data (orderHash, orderData, protocolAddress) if available
       const listing = listings.find(l => String(l.tokenId) === String(nft.id));
       const enriched = listing
         ? {
@@ -292,11 +345,24 @@ function AppInner() {
 
   const removeFromCart = useCallback((id) => {
     setCart(prev => {
+      const removed = prev.find((n) => n.id === id);
       const next = prev.filter(n => n.id !== id);
       saveCart(next);
+      // Undo toast
+      if (removed) {
+        addToast(`Removed #${id} from cart`, "info", {
+          undoAction: () => {
+            setCart((p) => {
+              const restored = [...p, removed];
+              saveCart(restored);
+              return restored;
+            });
+          },
+        });
+      }
       return next;
     });
-  }, []);
+  }, [addToast]);
 
   const clearCart = useCallback(() => {
     setCart([]);
@@ -324,7 +390,7 @@ function AppInner() {
     return <SplashScreen onComplete={() => setSplashDone(true)} />;
   }
 
-  // ═══ Tab content renderer (shared by all routes) ═══
+  // ═══ Tab content renderer ═══
   const renderTab = () => {
     switch (tab) {
       case "gallery":
@@ -334,6 +400,7 @@ function AppInner() {
             <NftMarquee tokens={nfts.allTokens} onPick={setSelected} />
             <Gallery
               tokens={nfts.tokens}
+              allTokens={nfts.allTokens}
               loading={nfts.loading}
               error={nfts.error}
               hasMore={nfts.hasMore}
@@ -348,6 +415,7 @@ function AppInner() {
               onToggleFavorite={toggleFavorite}
               cart={cart}
               onAddToCart={addToCart}
+              listings={listings}
             />
           </>
         );
@@ -358,18 +426,19 @@ function AppInner() {
             listingsLoading={listingsLoading} listingsError={listingsError}
             listingsSource={listingsSource} activities={activities}
             onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast}
+            onAddToCart={addToCart} cart={cart}
           />
         );
       case "traits":
-        return <TraitExplorer tokens={nfts.allTokens} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} />;
+        return <TraitExplorer tokens={nfts.allTokens} listings={listings} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} />;
       case "analytics":
         return <Analytics tokens={nfts.allTokens} stats={stats} activities={activities} />;
       case "activity":
-        return <ActivityFeed activities={activities} isLive={isLive} isWebSocketConnected={isWebSocketConnected} />;
+        return <ActivityFeed activities={activities} isLive={isLive} isWebSocketConnected={isWebSocketConnected} addToast={addToast} />;
       case "favorites":
         return <Favorites tokens={nfts.allTokens} favorites={favorites} onPick={setSelected} onToggleFavorite={toggleFavorite} />;
-      case "compare":
-        return <NftCompare tokens={nfts.allTokens} onPick={setSelected} />;
+      case "trade":
+        return <NftCompare tokens={nfts.allTokens} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} />;
       case "watchlist":
         return <Watchlist tokens={nfts.allTokens} onPick={setSelected} addToast={addToast} />;
       case "collection":
@@ -386,6 +455,8 @@ function AppInner() {
         return <CommunityChat wallet={wallet} onConnect={handleConnect} addToast={addToast} holderTier={holderTier} />;
       case "history":
         return <TransactionHistory wallet={wallet} />;
+      case "portfolio":
+        return <PortfolioTracker wallet={wallet} onConnect={handleConnect} onPick={setSelected} addToast={addToast} stats={stats} />;
       case "sniper":
         return (
           <RaritySniper
@@ -404,7 +475,7 @@ function AppInner() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "transparent", color: "var(--text)", fontFamily: "var(--display)", position: "relative" }}>
+    <div style={{ minHeight: "100vh", background: "transparent", color: "var(--text)", fontFamily: "var(--display)", position: "relative", paddingBottom: 60 }}>
       <a href="#main-content" className="skip-nav">Skip to main content</a>
       <Background />
 
@@ -421,6 +492,7 @@ function AppInner() {
         themeName={themeName}
         onCycleTheme={cycleTheme}
         walletName={walletName}
+        lastRefresh={lastRefresh}
       />
 
       <main id="main-content" role="main">
@@ -436,7 +508,11 @@ function AppInner() {
       <ErrorBoundary title="Modal error" onReset={() => setSelected(null)}>
       <Modal
         nft={selected}
-        onClose={() => setSelected(null)}
+        onClose={() => {
+          setSelected(null);
+          // Clear deep link URL when closing modal
+          if (location.pathname.startsWith("/nft/")) navigate("/", { replace: true });
+        }}
         isFavorite={selected ? isFavorite(selected.id) : false}
         onToggleFavorite={toggleFavorite}
         wallet={wallet}
@@ -446,6 +522,7 @@ function AppInner() {
         onShare={() => setShareNft(selected)}
         onViewProfile={setProfileAddress}
         floorPrice={stats?.floor}
+        allTokens={nfts.allTokens}
       />
       </ErrorBoundary>
 
@@ -534,10 +611,13 @@ function AppInner() {
         </Suspense>
       )}
 
-      <Toast toasts={toasts} />
+      <Toast toasts={toasts} onRemove={removeToast} />
+
+      {/* Mobile Bottom Navigation */}
+      <MobileNav tab={tab} onTabChange={handleTabChange} />
 
       {/* Sound toggle + keyboard help hint */}
-      <div style={{ position: "fixed", bottom: 16, left: 16, zIndex: 100, display: "flex", gap: 8 }}>
+      <div className="desktop-controls" style={{ position: "fixed", bottom: 16, left: 16, zIndex: 100, display: "flex", gap: 8 }}>
         <button
           onClick={toggleMute}
           style={{

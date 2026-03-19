@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect, useMemo } from "react";
+import { useRef, useState, useCallback, useEffect, useMemo, memo } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "framer-motion";
 import NftImage from "./NftImage";
@@ -214,7 +214,7 @@ export default function VirtualGalleryGrid({
   );
 }
 
-function VirtualCard({
+const VirtualCard = memo(function VirtualCard({
   nft,
   isGallery,
   isFavorite,
@@ -455,4 +455,4 @@ function VirtualCard({
       </div>
     </motion.div>
   );
-}
+});

@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Eth } from "./Icons";
 import { EnsName } from "../hooks/useEns.jsx";
+import { fetchActivity } from "../api";
 
 const EVENT_COLORS = {
   sale: "#4ade80",
@@ -17,6 +18,13 @@ const EVENT_LABELS = {
   mint: "Mint",
 };
 
+const DATE_RANGE_OPTIONS = [
+  { label: "24h", value: 1 },
+  { label: "7d", value: 7 },
+  { label: "30d", value: 30 },
+  { label: "All Time", value: 3650 },
+];
+
 function formatTimeAgo(ts) {
   const diff = Math.floor((Date.now() - ts) / 1000);
   if (diff < 0) return "just now";
@@ -26,9 +34,61 @@ function formatTimeAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-export default function ActivityFeed({ activities, isLive, isWebSocketConnected }) {
+export default function ActivityFeed({ activities: propActivities, isLive, isWebSocketConnected, addToast }) {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [daysBack, setDaysBack] = useState(30);
+  const [fetchedActivities, setFetchedActivities] = useState([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingFresh, setLoadingFresh] = useState(false);
+  const [nextPageKey, setNextPageKey] = useState(null);
+
+  // Fetch activities with selected date range
+  const loadActivities = useCallback(async (days, pageKey = null) => {
+    if (pageKey) {
+      setLoadingMore(true);
+    } else {
+      setLoadingFresh(true);
+    }
+    try {
+      const data = await fetchActivity({ limit: 50, daysBack: days, pageKey });
+      if (pageKey) {
+        setFetchedActivities(prev => [...prev, ...(data.activities || [])]);
+      } else {
+        setFetchedActivities(data.activities || []);
+      }
+      setNextPageKey(data.pageKey || null);
+    } catch (err) {
+      console.warn("ActivityFeed: fetchActivity error:", err.message);
+      addToast?.("Failed to load activity", "error");
+    } finally {
+      setLoadingMore(false);
+      setLoadingFresh(false);
+    }
+  }, [addToast]);
+
+  // Re-fetch when daysBack changes
+  useEffect(() => {
+    loadActivities(daysBack);
+  }, [daysBack, loadActivities]);
+
+  // Merge: WebSocket/prop activities overlay on top of fetched data
+  const activities = useMemo(() => {
+    if (!propActivities?.length) return fetchedActivities;
+    if (!fetchedActivities.length) return propActivities;
+    // Deduplicate by hash, prop activities (real-time) take priority
+    const seen = new Set();
+    const merged = [];
+    for (const a of propActivities) {
+      if (a.hash) seen.add(a.hash);
+      merged.push(a);
+    }
+    for (const a of fetchedActivities) {
+      if (a.hash && seen.has(a.hash)) continue;
+      merged.push(a);
+    }
+    return merged;
+  }, [propActivities, fetchedActivities]);
 
   // Only show filter types that exist in the data
   const availableTypes = useMemo(() => {
@@ -132,8 +192,39 @@ export default function ActivityFeed({ activities, isLive, isWebSocketConnected 
         </div>
       )}
 
-      {/* Filters */}
+      {/* Date range filter + type filters */}
       <div className="activity-filters">
+        <div style={{
+          display: "inline-flex",
+          gap: 0,
+          borderRadius: 8,
+          overflow: "hidden",
+          border: "1px solid var(--border)",
+          marginRight: 12,
+          flexShrink: 0,
+        }}>
+          {DATE_RANGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => setDaysBack(opt.value)}
+              style={{
+                padding: "5px 10px",
+                fontFamily: "var(--pixel)",
+                fontSize: 10,
+                fontWeight: 600,
+                letterSpacing: "0.04em",
+                border: "none",
+                cursor: "pointer",
+                background: daysBack === opt.value ? "rgba(200,168,80,0.15)" : "transparent",
+                color: daysBack === opt.value ? "var(--gold)" : "var(--text-dim)",
+                borderRight: "1px solid var(--border)",
+                transition: "background 0.15s, color 0.15s",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
         {availableTypes.map((f) => (
           <button
             key={f}
@@ -155,7 +246,18 @@ export default function ActivityFeed({ activities, isLive, isWebSocketConnected 
 
       {/* Activity List */}
       <div className="activity-list">
-        {filtered.length === 0 && (
+        {loadingFresh && filtered.length === 0 && (
+          <div style={{
+            padding: 40,
+            textAlign: "center",
+            fontFamily: "var(--mono)",
+            fontSize: 11,
+            color: "var(--text-dim)",
+          }}>
+            Loading activity...
+          </div>
+        )}
+        {!loadingFresh && filtered.length === 0 && (
           <div className="empty-state" style={{ padding: 40 }}>
             No activity matches your filters.
           </div>
@@ -213,6 +315,31 @@ export default function ActivityFeed({ activities, isLive, isWebSocketConnected 
           </div>
         ))}
       </div>
+
+      {/* Load More button */}
+      {nextPageKey && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "16px 0" }}>
+          <button
+            onClick={() => loadActivities(daysBack, nextPageKey)}
+            disabled={loadingMore}
+            style={{
+              fontFamily: "var(--pixel)",
+              fontSize: 11,
+              fontWeight: 600,
+              padding: "8px 24px",
+              borderRadius: 8,
+              border: "1px solid var(--border)",
+              background: "var(--surface-glass)",
+              color: loadingMore ? "var(--text-muted)" : "var(--gold)",
+              cursor: loadingMore ? "default" : "pointer",
+              letterSpacing: "0.06em",
+              transition: "background 0.15s, color 0.15s",
+            }}
+          >
+            {loadingMore ? "Loading..." : "Load More"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

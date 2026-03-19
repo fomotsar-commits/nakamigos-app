@@ -64,25 +64,30 @@ export default function useNfts() {
     return computeRarity(tokens);
   }, [tokens]);
 
-  // Client-side filtering
-  const filtered = Object.keys(activeFilters).length > 0
-    ? rankedTokens.filter(token =>
-        Object.entries(activeFilters).every(([key, value]) =>
-          token.attributes?.some(a => a.key === key && a.value === value)
-        )
+  // Client-side filtering (memoized to avoid recomputing on every render)
+  const filtered = useMemo(() => {
+    if (Object.keys(activeFilters).length === 0) return rankedTokens;
+    return rankedTokens.filter(token =>
+      Object.entries(activeFilters).every(([key, values]) =>
+        Array.isArray(values)
+          ? token.attributes?.some(a => a.key === key && values.includes(a.value))
+          : token.attributes?.some(a => a.key === key && a.value === values)
       )
-    : rankedTokens;
+    );
+  }, [rankedTokens, activeFilters]);
 
-  // Client-side sorting
-  const filteredTokens = [...filtered].sort((a, b) => {
-    const idA = parseInt(a.id);
-    const idB = parseInt(b.id);
-    if (sortBy === "tokenId-desc") return idB - idA;
-    if (sortBy === "price") return (b.price || 0) - (a.price || 0);
-    if (sortBy === "price-asc") return (a.price || 0) - (b.price || 0);
-    if (sortBy === "rarity") return (a.rank || Infinity) - (b.rank || Infinity);
-    return idA - idB;
-  });
+  // Client-side sorting (memoized)
+  const filteredTokens = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      const idA = parseInt(a.id, 10);
+      const idB = parseInt(b.id, 10);
+      if (sortBy === "tokenId-desc") return idB - idA;
+      if (sortBy === "price") return (b.price || 0) - (a.price || 0);
+      if (sortBy === "price-asc") return (a.price || 0) - (b.price || 0);
+      if (sortBy === "rarity") return (a.rank || Infinity) - (b.rank || Infinity);
+      return idA - idB;
+    });
+  }, [filtered, sortBy]);
 
   const refresh = useCallback(() => {
     continuation.current = null;

@@ -40,7 +40,7 @@ function normalizeToken(nft) {
   return {
     id: nft.tokenId,
     name: nft.name || `Nakamigos #${nft.tokenId}`,
-    image: nft.image?.thumbnailUrl || nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || `${METADATA_BASE}/${nft.tokenId}.png`,
+    image: nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || `${METADATA_BASE}/${nft.tokenId}.png`,
     imageLarge: nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || `${METADATA_BASE}/${nft.tokenId}.png`,
     attributes: attrs.filter(a => a.trait_type != null && a.value != null).map(a => ({
       key: a.trait_type,
@@ -87,7 +87,7 @@ export async function fetchCollectionStats() {
       floor: floorData.openSea?.floorPrice ?? null,
       volume: null,
       owners: ownersData.owners?.length ?? null,
-      supply: parseInt(contract.totalSupply) || 20000,
+      supply: parseInt(contract.totalSupply, 10) || 20000,
     };
   } catch (err) {
     console.warn("Alchemy stats unavailable, trying OpenSea:", err.message);
@@ -120,13 +120,20 @@ function blockToTimestamp(blockNumber) {
 }
 
 // ═══ ACTIVITY (recent sales via Alchemy getNFTSales) ═══
-export async function fetchActivity({ limit = 20 } = {}) {
+export async function fetchActivity({ limit = 50, daysBack = 30, pageKey } = {}) {
   try {
-    const data = await alchemyGet("getNFTSales", {
+    // Calculate a recent fromBlock to avoid fetching ancient transactions
+    const fromBlock = MERGE_BLOCK + Math.floor((Date.now() - daysBack * 86400000 - MERGE_TIME) / 12060);
+
+    const params = {
       contractAddress: CONTRACT,
       order: "desc",
       limit: String(limit),
-    });
+      fromBlock: String(Math.max(fromBlock, MERGE_BLOCK)),
+    };
+    if (pageKey) params.pageKey = pageKey;
+
+    const data = await alchemyGet("getNFTSales", params);
 
     const sales = data.nftSales || [];
     if (sales.length === 0) throw new Error("No sales data");
@@ -156,10 +163,11 @@ export async function fetchActivity({ limit = 20 } = {}) {
           hash: sale.transactionHash,
         };
       }),
+      pageKey: data.pageKey || null,
     };
   } catch (err) {
     console.warn("Activity API unavailable, using fallback:", err.message);
-    return { activities: FALLBACK_ACTIVITY, fallback: true };
+    return { activities: FALLBACK_ACTIVITY, fallback: true, pageKey: null };
   }
 }
 
@@ -257,20 +265,36 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-async function fetchOpenSeaListings(limit) {
+async function fetchOpenSeaListings() {
   if (!OPENSEA_KEY) throw new Error("No OpenSea API key configured");
 
-  const res = await fetchWithTimeout(
-    `https://api.opensea.io/api/v2/listings/collection/nakamigos/best?limit=${Math.min(limit, 100)}`,
-    { headers: { Accept: "application/json", "x-api-key": OPENSEA_KEY } },
-  );
-  if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-  const data = await res.json();
+  const MAX_PAGES = 5;
+  const PER_PAGE = 200;
+  const allRawListings = [];
+  let cursor = null;
 
-  const listings = data.listings || [];
-  if (listings.length === 0) throw new Error("No OpenSea listings");
+  for (let page = 0; page < MAX_PAGES; page++) {
+    let url = `https://api.opensea.io/api/v2/listings/collection/nakamigos/best?limit=${PER_PAGE}`;
+    if (cursor) url += `&next=${cursor}`;
 
-  const allListings = listings.map(listing => {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: "application/json", "x-api-key": OPENSEA_KEY } },
+    );
+    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
+    const data = await res.json();
+
+    const pageListings = data.listings || [];
+    allRawListings.push(...pageListings);
+
+    // Stop if no next cursor or empty page
+    if (!data.next || pageListings.length === 0) break;
+    cursor = data.next;
+  }
+
+  if (allRawListings.length === 0) throw new Error("No OpenSea listings");
+
+  const allListings = allRawListings.map(listing => {
     const offer = listing.protocol_data?.parameters?.offer?.[0];
     const tokenId = offer?.identifierOrCriteria || null;
     const priceWei = listing.price?.current?.value;
@@ -307,10 +331,10 @@ async function fetchOpenSeaListings(limit) {
   };
 }
 
-export async function fetchListings({ limit = 50 } = {}) {
+export async function fetchListings() {
   // OpenSea is the primary listing source (Reservoir shut down Oct 2025)
   try {
-    const result = await fetchOpenSeaListings(limit);
+    const result = await fetchOpenSeaListings();
     if (result.listings.length > 0) return result;
   } catch (err) {
     console.warn("OpenSea listings unavailable:", err.message);
@@ -518,6 +542,15 @@ export async function fulfillSeaportOrder(listing) {
 
     if (!txData?.to || !txData?.value) {
       return { error: "failed", message: "Invalid fulfillment data" };
+    }
+
+    // Validate the transaction target is a known Seaport contract
+    const knownSeaportAddresses = new Set([
+      "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", // Seaport 1.5
+      "0x0000000000000068f116a894984e2db1123eb395", // Seaport 1.6
+    ]);
+    if (!knownSeaportAddresses.has(txData.to.toLowerCase())) {
+      return { error: "failed", message: "Unexpected transaction target — aborting for safety" };
     }
 
     // Step 2: Encode calldata using ABI parameter names to avoid

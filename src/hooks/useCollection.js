@@ -58,8 +58,8 @@ export default function useCollection() {
 
     if (newLive.length === 0) return activities;
 
-    // Prepend new live activities
-    return [...newLive, ...activities];
+    // Prepend new live activities, cap at 500 to prevent unbounded growth
+    return [...newLive, ...activities].slice(0, 500);
   }, [activities, liveActivities]);
 
   return {

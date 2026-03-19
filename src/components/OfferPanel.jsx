@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Eth } from "./Icons";
 import { fetchTokenOffers, fetchBestOffer, acceptOffer } from "../api-offers";
 
-export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer }) {
+export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, ownerAddress }) {
   const [offers, setOffers] = useState([]);
   const [bestOffer, setBestOffer] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -87,7 +87,7 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer }) {
               <Eth size={12} /> {bestOffer.price.toFixed(4)}
             </div>
           </div>
-          {wallet && bestOffer.maker?.toLowerCase() !== wallet?.toLowerCase() && (
+          {wallet && ownerAddress?.toLowerCase() === wallet?.toLowerCase() && bestOffer.maker?.toLowerCase() !== wallet?.toLowerCase() && (
             <button
               className="btn-primary"
               style={{ fontSize: 10, padding: "6px 14px" }}
@@ -127,7 +127,7 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer }) {
                   {offer.expiry ? ` \u00b7 ${timeLeft(offer.expiry)}` : ""}
                 </div>
               </div>
-              {wallet && offer.maker?.toLowerCase() !== wallet?.toLowerCase() && (
+              {wallet && ownerAddress?.toLowerCase() === wallet?.toLowerCase() && offer.maker?.toLowerCase() !== wallet?.toLowerCase() && (
                 <button
                   style={{
                     fontFamily: "var(--mono)", fontSize: 9, color: "var(--green)",

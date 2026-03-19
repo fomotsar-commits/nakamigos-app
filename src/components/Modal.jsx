@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import OfferPanel from "./OfferPanel";
 import MakeOfferModal from "./MakeOfferModal";
 import { CONTRACT, OPENSEA_ITEM, ETHERSCAN_TOKEN } from "../constants";
 import { copyToClipboard, fulfillSeaportOrder, fetchTokenSalesHistory } from "../api";
+
+const ComparableSales = lazy(() => import("./ComparableSales"));
 
 function FairValueBadge({ nft, floorPrice }) {
   if (!nft?.rank || !floorPrice || floorPrice <= 0) return null;
@@ -89,7 +91,7 @@ function PriceHistoryChart({ tokenId }) {
   );
 }
 
-export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, onToggleFavorite, wallet, onConnect, addToast, onViewProfile, floorPrice }) {
+export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, onToggleFavorite, wallet, onConnect, addToast, onViewProfile, floorPrice, allTokens }) {
   const [copied, setCopied] = useState(null);
   const [buying, setBuying] = useState(false);
   const [showOfferModal, setShowOfferModal] = useState(false);
@@ -204,7 +206,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               )}
               <button
                 className="modal-close"
-                onClick={() => handleCopy(`${window.location.origin}#gallery?token=${nft.id}`, "share")}
+                onClick={() => handleCopy(`${window.location.origin}/nft/${nft.id}`, "share")}
                 title="Copy link"
                 aria-label="Copy shareable link"
               >
@@ -291,7 +293,15 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
             wallet={wallet}
             addToast={addToast}
             onMakeOffer={() => setShowOfferModal(true)}
+            ownerAddress={nft?.owner}
           />
+
+          {/* Comparable Sales */}
+          {allTokens && allTokens.length > 0 && (
+            <Suspense fallback={null}>
+              <ComparableSales nft={nft} allTokens={allTokens} />
+            </Suspense>
+          )}
 
           {/* Traits */}
           {nft.attributes && nft.attributes.length > 0 && (

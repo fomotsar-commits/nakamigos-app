@@ -6,12 +6,13 @@ export default function useListings() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [source, setSource] = useState(null);
+  const [lastRefresh, setLastRefresh] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
 
-    const result = await fetchListings({ limit: 50 });
+    const result = await fetchListings();
 
     if (result.error && result.listings.length === 0) {
       setError(result.error);
@@ -20,6 +21,7 @@ export default function useListings() {
     } else {
       setListings(result.listings);
       setSource(result.source || null);
+      setLastRefresh(Date.now());
     }
     setLoading(false);
   }, []);
@@ -38,5 +40,6 @@ export default function useListings() {
     listingsSource: source,
     hasRealListings: listings.length > 0,
     refreshListings: load,
+    lastRefresh,
   };
 }

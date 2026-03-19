@@ -3,6 +3,7 @@ import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import SweepCalculator from "./SweepCalculator";
 import CollectionOffersPanel from "./CollectionOffersPanel";
+import MakeOfferModal from "./MakeOfferModal";
 import { OPENSEA_ITEM, METADATA_BASE } from "../constants";
 import { fetchTokensByIds, fulfillSeaportOrder } from "../api";
 
@@ -115,10 +116,27 @@ function formatTimeAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, onPick, wallet, onConnect, addToast }) {
+export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, onPick, wallet, onConnect, addToast, onAddToCart, cart }) {
   const [extraTokens, setExtraTokens] = useState([]);
   const [sortBy, setSortBy] = useState("price-asc");
   const [maxPrice, setMaxPrice] = useState("");
+
+  // Batch selection state
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const toggleSelect = useCallback((id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+
+  // Trait offer state
+  const [traitOfferOpen, setTraitOfferOpen] = useState(false);
+  const [traitCategory, setTraitCategory] = useState("");
+  const [traitValue, setTraitValue] = useState("");
+  const [showTraitOfferModal, setShowTraitOfferModal] = useState(null);
 
   // Fetch metadata for listed tokens not in gallery data
   useEffect(() => {
@@ -255,6 +273,32 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
     return { avg, median, min: Math.min(...prices), max: Math.max(...prices) };
   }, [listedNfts, hasRealListings]);
 
+  // Compute available trait categories + values from all tokens
+  const traitCategories = useMemo(() => {
+    const catMap = {};
+    for (const t of tokens) {
+      if (!t.attributes) continue;
+      for (const attr of t.attributes) {
+        if (!attr.trait_type || !attr.value) continue;
+        if (!catMap[attr.trait_type]) catMap[attr.trait_type] = new Set();
+        catMap[attr.trait_type].add(attr.value);
+      }
+    }
+    return Object.entries(catMap).map(([key, vals]) => ({
+      key,
+      values: [...vals].sort(),
+    }));
+  }, [tokens]);
+
+  // Compute total price for selected items
+  const selectionTotal = useMemo(() => {
+    let total = 0;
+    for (const nft of displayNfts) {
+      if (selectedIds.has(nft.id) && nft.price) total += nft.price;
+    }
+    return total;
+  }, [displayNfts, selectedIds]);
+
   const sourceLabel = listingsSource === "opensea"
     ? "OpenSea"
     : listingsSource
@@ -325,7 +369,82 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       </div>
 
       {/* Collection & Trait Offers */}
-      <CollectionOffersPanel wallet={wallet} onConnect={onConnect} addToast={addToast} />
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 0 }}>
+        <div style={{ flex: 1 }}>
+          <CollectionOffersPanel wallet={wallet} onConnect={onConnect} addToast={addToast} />
+        </div>
+        {/* Trait Offer button + dropdown */}
+        <div style={{ position: "relative", flexShrink: 0, marginTop: 20 }}>
+          <button
+            onClick={() => setTraitOfferOpen(prev => !prev)}
+            className="btn-primary"
+            style={{ fontSize: 10, padding: "8px 14px", whiteSpace: "nowrap" }}
+          >
+            Trait Offer
+          </button>
+          {traitOfferOpen && (
+            <div style={{
+              position: "absolute", top: "100%", right: 0, marginTop: 6,
+              background: "var(--card)", border: "1px solid var(--border)",
+              borderRadius: 10, padding: 14, minWidth: 220, zIndex: 50,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
+            }}>
+              <div style={{
+                fontFamily: "var(--pixel)", fontSize: 9, color: "var(--text-dim)",
+                letterSpacing: "0.08em", marginBottom: 8,
+              }}>
+                PICK A TRAIT
+              </div>
+              <select
+                value={traitCategory}
+                onChange={(e) => { setTraitCategory(e.target.value); setTraitValue(""); }}
+                style={{
+                  width: "100%", fontFamily: "var(--mono)", fontSize: 11,
+                  background: "var(--surface)", color: "var(--text)",
+                  border: "1px solid var(--border)", borderRadius: 6,
+                  padding: "6px 8px", marginBottom: 8, cursor: "pointer", outline: "none",
+                }}
+              >
+                <option value="">Category...</option>
+                {traitCategories.map(cat => (
+                  <option key={cat.key} value={cat.key}>{cat.key}</option>
+                ))}
+              </select>
+              {traitCategory && (
+                <select
+                  value={traitValue}
+                  onChange={(e) => setTraitValue(e.target.value)}
+                  style={{
+                    width: "100%", fontFamily: "var(--mono)", fontSize: 11,
+                    background: "var(--surface)", color: "var(--text)",
+                    border: "1px solid var(--border)", borderRadius: 6,
+                    padding: "6px 8px", marginBottom: 10, cursor: "pointer", outline: "none",
+                  }}
+                >
+                  <option value="">Value...</option>
+                  {(traitCategories.find(c => c.key === traitCategory)?.values || []).map(v => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                disabled={!traitCategory || !traitValue}
+                onClick={() => {
+                  setShowTraitOfferModal({ key: traitCategory, value: traitValue });
+                  setTraitOfferOpen(false);
+                }}
+                className="btn-primary"
+                style={{
+                  width: "100%", fontSize: 10, padding: "7px 0", textAlign: "center",
+                  opacity: (!traitCategory || !traitValue) ? 0.4 : 1,
+                }}
+              >
+                Make Trait Offer
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Loading state with skeleton cards */}
       {listingsLoading && !hasRealListings && (
@@ -470,8 +589,10 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
 
           {/* Listings Grid */}
           <div className="listings-grid">
-            {(hasRealListings ? displayNfts : hasRecentSales ? recentSales : tokens.slice(0, 24)).map((nft, idx) => (
-              <div key={`${nft.id}-${idx}`} className="listing-card" onClick={() => onPick(nft)}>
+            {(hasRealListings ? displayNfts : hasRecentSales ? recentSales : tokens.slice(0, 24)).map((nft, idx) => {
+              const isSelected = selectedIds.has(nft.id);
+              return (
+              <div key={`${nft.id}-${idx}`} className="listing-card" onClick={() => onPick(nft)} style={isSelected ? { border: "2px solid var(--naka-blue)" } : undefined}>
                 <div className="listing-card-image">
                   <NftImage nft={nft} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   {nft.rank && <div className="listing-card-rank">#{nft.rank}</div>}
@@ -482,6 +603,23 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
                       background: "rgba(0,0,0,0.7)", color: "#fff", letterSpacing: "0.04em",
                     }}>
                       {nft.marketplace}
+                    </div>
+                  )}
+                  {/* Batch select checkbox */}
+                  {hasRealListings && nft.price && (
+                    <div
+                      onClick={(e) => { e.stopPropagation(); toggleSelect(nft.id); }}
+                      style={{
+                        position: "absolute", top: 6, right: 6,
+                        width: 20, height: 20, borderRadius: 4,
+                        background: isSelected ? "var(--naka-blue)" : "rgba(0,0,0,0.5)",
+                        border: isSelected ? "none" : "1px solid rgba(255,255,255,0.2)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        cursor: "pointer", fontSize: 12, color: "#fff", fontWeight: 700,
+                        transition: "background 0.15s",
+                      }}
+                    >
+                      {isSelected ? "\u2713" : ""}
                     </div>
                   )}
                 </div>
@@ -535,7 +673,8 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -544,6 +683,66 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           <SweepCalculator stats={stats} listings={hasRealListings ? listedNfts : null} wallet={wallet} onConnect={onConnect} addToast={addToast} />
         </div>
       </div>
+      {/* Sticky batch selection bar */}
+      {selectedIds.size > 0 && (
+        <div style={{
+          position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 100,
+          background: "var(--surface-glass)", backdropFilter: "var(--glass-blur)",
+          borderTop: "1px solid var(--border)",
+          padding: "12px 24px",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 16,
+        }}>
+          <span style={{
+            fontFamily: "var(--pixel)", fontSize: 11, color: "var(--text)",
+            letterSpacing: "0.04em",
+          }}>
+            {selectedIds.size} selected
+          </span>
+          <span style={{
+            fontFamily: "var(--mono)", fontSize: 12, color: "var(--gold)",
+          }}>
+            <Eth size={12} /> {selectionTotal.toFixed(4)} ETH total
+          </span>
+          <button
+            onClick={() => {
+              for (const nft of displayNfts) {
+                if (selectedIds.has(nft.id) && nft.price) {
+                  onAddToCart?.(nft);
+                }
+              }
+              clearSelection();
+            }}
+            style={{
+              background: "var(--naka-blue)", color: "#fff", border: "none",
+              borderRadius: 8, padding: "8px 18px", cursor: "pointer",
+              fontFamily: "var(--pixel)", fontSize: 10, letterSpacing: "0.04em",
+            }}
+          >
+            Add All to Cart
+          </button>
+          <button
+            onClick={clearSelection}
+            style={{
+              background: "transparent", color: "var(--text-dim)", border: "1px solid var(--border)",
+              borderRadius: 8, padding: "8px 14px", cursor: "pointer",
+              fontFamily: "var(--pixel)", fontSize: 10,
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Trait Offer Modal */}
+      {showTraitOfferModal && (
+        <MakeOfferModal
+          trait={showTraitOfferModal}
+          onClose={() => setShowTraitOfferModal(null)}
+          wallet={wallet}
+          onConnect={onConnect}
+          addToast={addToast}
+        />
+      )}
     </section>
   );
 }

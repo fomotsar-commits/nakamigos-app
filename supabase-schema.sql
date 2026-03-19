@@ -168,5 +168,35 @@ CREATE POLICY "Anyone can update own vote" ON votes
 
 
 -- ═══════════════════════════════════════════════════════════════════
--- ✅ DONE — All 5 tables created with RLS enabled
+-- 6. TRADE OFFERS (P2P NFT swaps)
+-- ═══════════════════════════════════════════════════════════════════
+
+CREATE TABLE trade_offers (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  from_wallet text NOT NULL,
+  to_wallet text NOT NULL,
+  from_token_id text NOT NULL,
+  to_token_id text NOT NULL,
+  eth_offered numeric DEFAULT 0,
+  eth_requested numeric DEFAULT 0,
+  order_data jsonb,
+  signature text,
+  status text DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE trade_offers ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Anyone can read trades" ON trade_offers
+  FOR SELECT USING (true);
+
+CREATE POLICY "Anyone can create trades" ON trade_offers
+  FOR INSERT WITH CHECK (true);
+
+CREATE POLICY "Anyone can update trades" ON trade_offers
+  FOR UPDATE USING (true);
+
+
+-- ═══════════════════════════════════════════════════════════════════
+-- ✅ DONE — All 6 tables created with RLS enabled
 -- ═══════════════════════════════════════════════════════════════════

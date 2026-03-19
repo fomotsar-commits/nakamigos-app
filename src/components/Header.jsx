@@ -41,6 +41,30 @@ function formatTimeAgo(ts) {
   return `${Math.floor(diff / 86400)}d`;
 }
 
+// Stale data indicator — shows "Updated Xm ago" next to the API badge
+function StaleIndicator({ lastRefresh }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => setTick((t) => t + 1), 15000);
+    return () => clearInterval(iv);
+  }, []);
+
+  if (!lastRefresh) return null;
+  const ago = Math.floor((Date.now() - lastRefresh) / 1000);
+  if (ago < 30) return null; // Don't show if very recent
+
+  return (
+    <span style={{
+      fontFamily: "var(--mono)",
+      fontSize: 8,
+      color: ago > 180 ? "var(--yellow)" : "var(--text-muted)",
+      letterSpacing: "0.02em",
+    }}>
+      {ago < 60 ? `${ago}s ago` : `${Math.floor(ago / 60)}m ago`}
+    </span>
+  );
+}
+
 const THEME_ICONS = {
   midnight: "\u{1F319}",
   sovereign: "\u{1F451}",
@@ -54,12 +78,13 @@ const NAV_ITEMS = [
   ["analytics", "Analytics"],
   ["activity", "Activity"],
   ["favorites", "Favorites"],
-  ["compare", "Compare"],
+  ["trade", "Trade"],
   ["watchlist", "Watchlist"],
   ["bids", "Bids"],
   ["alerts", "Alerts"],
   ["chat", "Chat"],
   ["collection", "My NFTs"],
+  ["portfolio", "Portfolio"],
   ["history", "History"],
   ["whales", "Whales"],
   ["about", "About"],
@@ -129,6 +154,7 @@ export default function Header({
   themeName,
   onCycleTheme,
   walletName,
+  lastRefresh,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -183,14 +209,17 @@ export default function Header({
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span
-            className={`api-badge ${isLive ? "live" : "demo"}`}
-            title={isLive ? "Connected to live APIs" : "Using demo/fallback data — some features may be limited"}
-            role="status"
-          >
-            <span className="live-dot" style={{ width: 4, height: 4, background: isLive ? undefined : "var(--text-muted, #888)" }} />
-            {isLive ? "LIVE" : "DEMO"}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span
+              className={`api-badge ${isLive ? "live" : "demo"}`}
+              title={isLive ? "Connected to live APIs" : "Using demo/fallback data — some features may be limited"}
+              role="status"
+            >
+              <span className="live-dot" style={{ width: 4, height: 4, background: isLive ? undefined : "var(--text-muted, #888)" }} />
+              {isLive ? "LIVE" : "DEMO"}
+            </span>
+            <StaleIndicator lastRefresh={lastRefresh} />
+          </div>
           <Ticker activities={activities} />
 
           {/* Theme Toggle */}

@@ -1,5 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, lazy, Suspense } from "react";
 import { Eth } from "./Icons";
+import { exportCSV } from "../lib/csv";
+
+const HolderAnalytics = lazy(() => import("./HolderAnalytics"));
 
 function BarChart({ data, maxValue, color = "#c8a850" }) {
   return (
@@ -25,19 +28,24 @@ function BarChart({ data, maxValue, color = "#c8a850" }) {
 
 function DonutChart({ segments, size = 160 }) {
   const total = segments.reduce((sum, s) => sum + s.value, 0);
-  let cumulativePercent = 0;
 
   const radius = 60;
   const circumference = 2 * Math.PI * radius;
 
+  const segmentData = useMemo(() => {
+    let cumulative = 0;
+    return segments.map((seg) => {
+      const percent = seg.value / total;
+      const offset = cumulative * circumference;
+      const dashLength = percent * circumference;
+      cumulative += percent;
+      return { ...seg, offset, dashLength };
+    });
+  }, [segments, total, circumference]);
+
   return (
     <svg width={size} height={size} viewBox="0 0 160 160" style={{ transform: "rotate(-90deg)" }}>
-      {segments.map((seg, i) => {
-        const percent = seg.value / total;
-        const offset = cumulativePercent * circumference;
-        const dashLength = percent * circumference;
-        cumulativePercent += percent;
-
+      {segmentData.map((seg, i) => {
         return (
           <circle
             key={i}
@@ -47,8 +55,8 @@ function DonutChart({ segments, size = 160 }) {
             fill="none"
             stroke={seg.color}
             strokeWidth="20"
-            strokeDasharray={`${dashLength} ${circumference - dashLength}`}
-            strokeDashoffset={-offset}
+            strokeDasharray={`${seg.dashLength} ${circumference - seg.dashLength}`}
+            strokeDashoffset={-seg.offset}
             style={{ opacity: 0.8 }}
           />
         );
@@ -132,11 +140,51 @@ export default function Analytics({ tokens, stats, activities }) {
     ? traitDistributions.find(t => t.key === selectedTrait)
     : traitDistributions[0];
 
+  const handleExportAnalytics = () => {
+    const rows = [];
+    // Overview stats
+    rows.push({
+      Section: "Overview",
+      Metric: "Floor Price",
+      Value: stats.floor != null ? `${stats.floor.toFixed(4)} ETH` : "N/A",
+    });
+    rows.push({ Section: "Overview", Metric: "Owners", Value: stats.owners?.toLocaleString() || "N/A" });
+    rows.push({ Section: "Overview", Metric: "Supply", Value: "20000" });
+    rows.push({ Section: "Overview", Metric: "Unique Traits", Value: String(traitDistributions.reduce((s, t) => s + t.values.length, 0)) });
+    // Trait distributions
+    for (const td of traitDistributions) {
+      for (const v of td.values) {
+        rows.push({ Section: "Trait Distribution", Metric: `${td.key}: ${v.label}`, Value: String(v.value) });
+      }
+    }
+    // Activity stats
+    if (activityStats) {
+      rows.push({ Section: "Sales", Metric: "Average Price", Value: `${activityStats.avgPrice} ETH` });
+      rows.push({ Section: "Sales", Metric: "Highest", Value: `${activityStats.highestSale} ETH` });
+      rows.push({ Section: "Sales", Metric: "Lowest", Value: `${activityStats.lowestSale} ETH` });
+      rows.push({ Section: "Sales", Metric: "Total Sales", Value: String(activityStats.totalSales) });
+    }
+    exportCSV(rows, "nakamigos-analytics");
+  };
+
   return (
     <section className="analytics-section">
-      <h2 style={{ fontFamily: "var(--serif)", fontSize: 32, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
-        Analytics
-      </h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <h2 style={{ fontFamily: "var(--serif)", fontSize: 32, fontWeight: 600, color: "var(--text)" }}>
+          Analytics
+        </h2>
+        <button
+          onClick={handleExportAnalytics}
+          style={{
+            fontFamily: "var(--mono)", fontSize: 10, padding: "8px 16px",
+            borderRadius: 8, border: "1px solid var(--border)",
+            background: "var(--surface-glass)", color: "var(--text-dim)",
+            cursor: "pointer", letterSpacing: "0.04em",
+          }}
+        >
+          Export CSV
+        </button>
+      </div>
       <div style={{ width: 60, height: 2, background: "linear-gradient(90deg, #c8a850, transparent)", marginBottom: 32 }} />
 
       {/* Overview Stats */}
@@ -261,6 +309,11 @@ export default function Analytics({ tokens, stats, activities }) {
           </div>
         )}
       </div>
+
+      {/* Holder Distribution */}
+      <Suspense fallback={null}>
+        <HolderAnalytics />
+      </Suspense>
 
       {/* Rarest Traits */}
       {traitDistributions.length > 0 && (

@@ -315,3 +315,149 @@ export async function getUserVote(wallet, week) {
     return null;
   }
 }
+
+// ── Trade Offers ────────────────────────────────────────────────────
+
+const TRADES_CACHE_KEY = "nakamigos_trades";
+
+function loadTradesCache() {
+  try { return JSON.parse(localStorage.getItem(TRADES_CACHE_KEY) || "[]"); } catch { return []; }
+}
+
+function saveTradesCache(trades) {
+  try { localStorage.setItem(TRADES_CACHE_KEY, JSON.stringify(trades)); } catch { /* quota */ }
+}
+
+export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toWallet, ethOffered, ethRequested, orderData, signature }) {
+  if (!fromWallet) return null;
+  const lower = fromWallet.toLowerCase();
+
+  const trade = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    from_wallet: lower,
+    to_wallet: toWallet.toLowerCase(),
+    from_token_id: fromTokenId,
+    to_token_id: toTokenId,
+    eth_offered: ethOffered || 0,
+    eth_requested: ethRequested || 0,
+    order_data: orderData || null,
+    signature: signature || null,
+    status: "pending",
+    created_at: new Date().toISOString(),
+  };
+
+  if (!SYNC_ENABLED) {
+    const trades = loadTradesCache();
+    trades.push(trade);
+    saveTradesCache(trades);
+    return trade;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("trade_offers")
+      .insert({
+        from_wallet: lower,
+        to_wallet: toWallet.toLowerCase(),
+        from_token_id: fromTokenId,
+        to_token_id: toTokenId,
+        eth_offered: ethOffered || 0,
+        eth_requested: ethRequested || 0,
+        order_data: orderData || null,
+        signature: signature || null,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
+  } catch {
+    // Fallback to local
+    const trades = loadTradesCache();
+    trades.push(trade);
+    saveTradesCache(trades);
+    return trade;
+  }
+}
+
+export async function getIncomingTrades(wallet) {
+  if (!wallet) return [];
+  const lower = wallet.toLowerCase();
+
+  if (!SYNC_ENABLED) {
+    const trades = loadTradesCache();
+    return trades.filter(t => t.to_wallet === lower && t.status === "pending");
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("trade_offers")
+      .select("*")
+      .eq("to_wallet", lower)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return data || [];
+  } catch {
+    const trades = loadTradesCache();
+    return trades.filter(t => t.to_wallet === lower && t.status === "pending");
+  }
+}
+
+export async function getOutgoingTrades(wallet) {
+  if (!wallet) return [];
+  const lower = wallet.toLowerCase();
+
+  if (!SYNC_ENABLED) {
+    const trades = loadTradesCache();
+    return trades.filter(t => t.from_wallet === lower);
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("trade_offers")
+      .select("*")
+      .eq("from_wallet", lower)
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return data || [];
+  } catch {
+    const trades = loadTradesCache();
+    return trades.filter(t => t.from_wallet === lower);
+  }
+}
+
+export async function updateTradeStatus(tradeId, status) {
+  if (!tradeId) return false;
+
+  if (!SYNC_ENABLED) {
+    const trades = loadTradesCache();
+    const idx = trades.findIndex(t => t.id === tradeId);
+    if (idx >= 0) {
+      trades[idx].status = status;
+      saveTradesCache(trades);
+    }
+    return true;
+  }
+
+  try {
+    const { error } = await supabase
+      .from("trade_offers")
+      .update({ status })
+      .eq("id", tradeId);
+
+    if (error) throw error;
+    return true;
+  } catch {
+    // Fallback to local
+    const trades = loadTradesCache();
+    const idx = trades.findIndex(t => t.id === tradeId);
+    if (idx >= 0) {
+      trades[idx].status = status;
+      saveTradesCache(trades);
+    }
+    return false;
+  }
+}

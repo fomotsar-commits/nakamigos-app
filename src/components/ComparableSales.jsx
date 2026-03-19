@@ -1,0 +1,93 @@
+import { useState, useEffect, useMemo } from "react";
+import { Eth } from "./Icons";
+import { fetchActivity } from "../api";
+
+// Shows recent sales of tokens with similar traits to the selected NFT
+export default function ComparableSales({ nft, allTokens }) {
+  const [sales, setSales] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Find tokens with similar traits
+  const similarTokenIds = useMemo(() => {
+    if (!nft?.attributes?.length || !allTokens?.length) return [];
+    const nftTraits = new Set(nft.attributes.map((a) => `${a.key}::${a.value}`));
+    return allTokens
+      .filter((t) => t.id !== nft.id)
+      .map((t) => {
+        const overlap = (t.attributes || []).filter((a) => nftTraits.has(`${a.key}::${a.value}`)).length;
+        return { id: t.id, name: t.name, rank: t.rank, overlap };
+      })
+      .filter((t) => t.overlap >= 2)
+      .sort((a, b) => b.overlap - a.overlap)
+      .slice(0, 20);
+  }, [nft, allTokens]);
+
+  useEffect(() => {
+    if (!similarTokenIds.length) { setLoading(false); return; }
+    setLoading(true);
+    fetchActivity({ limit: 50, daysBack: 90 })
+      .then((data) => {
+        const idSet = new Set(similarTokenIds.map((t) => t.id));
+        const matching = (data.activities || []).filter(
+          (a) => a.type === "sale" && a.price && idSet.has(a.token?.id)
+        );
+        setSales(matching.slice(0, 8));
+      })
+      .catch(() => setSales([]))
+      .finally(() => setLoading(false));
+  }, [similarTokenIds]);
+
+  if (loading) return null;
+  if (sales.length === 0) return null;
+
+  const avgPrice = sales.reduce((s, a) => s + a.price, 0) / sales.length;
+
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div style={{
+        fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
+        letterSpacing: "0.08em", marginBottom: 8,
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+      }}>
+        <span>COMPARABLE SALES ({sales.length})</span>
+        <span style={{ color: "var(--gold)" }}>
+          Avg: <Eth size={9} />{avgPrice.toFixed(4)}
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {sales.map((sale, i) => (
+          <div
+            key={`${sale.hash}-${i}`}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.03)",
+            }}
+          >
+            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text)", flex: 1 }}>
+              {sale.token?.name || `#${sale.token?.id}`}
+            </span>
+            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "#4ade80", fontWeight: 600 }}>
+              <Eth size={10} /> {sale.price.toFixed(4)}
+            </span>
+            <span style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)" }}>
+              {formatTimeAgo(sale.time)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function formatTimeAgo(ts) {
+  const diff = Math.floor((Date.now() - ts) / 1000);
+  if (diff < 60) return "now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  return `${Math.floor(diff / 86400)}d`;
+}

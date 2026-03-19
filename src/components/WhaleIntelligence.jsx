@@ -159,6 +159,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
   const [expandedHolder, setExpandedHolder] = useState(null);
   const [expandedNfts, setExpandedNfts] = useState([]);
   const [loadingNfts, setLoadingNfts] = useState(false);
+  const [error, setError] = useState(null);
 
   const mountedRef = useRef(true);
 
@@ -171,6 +172,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       setHoldersLive(!data.fallback);
     } catch (err) {
       console.warn("WhaleIntelligence: fetchTopHolders error:", err.message);
+      if (mountedRef.current) setError("Failed to load top holders: " + err.message);
     } finally {
       if (mountedRef.current) setLoadingHolders(false);
     }
@@ -184,6 +186,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       setActivityLive(!data.fallback);
     } catch (err) {
       console.warn("WhaleIntelligence: fetchActivity error:", err.message);
+      if (mountedRef.current) setError("Failed to load activity: " + err.message);
     } finally {
       if (mountedRef.current) setLoadingActivity(false);
     }
@@ -294,6 +297,8 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       return JSON.parse(localStorage.getItem("nakamigos_ens_cache") || "{}");
     } catch { return {}; }
   });
+  const ensMapRef = useRef(ensMap);
+  useEffect(() => { ensMapRef.current = ensMap; }, [ensMap]);
 
   useEffect(() => {
     if (holders.length === 0) return;
@@ -302,32 +307,52 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
     async function resolveAll() {
       try {
         const toResolve = holders.slice(0, 15);
-        // Only resolve addresses not already cached
+        // Only resolve addresses not already cached — read from ref to avoid stale closure
         const uncached = toResolve.filter(
-          (h) => !ensMap[h.address?.toLowerCase()]
+          (h) => !ensMapRef.current[h.address?.toLowerCase()]
         );
         if (uncached.length === 0) return;
 
         const { ethers } = await import("ethers");
         const provider = new ethers.JsonRpcProvider("https://eth.llamarpc.com");
-        const results = await Promise.allSettled(
-          uncached.map(async (h) => {
-            const name = await provider.lookupAddress(h.address);
-            return { address: h.address, name };
-          })
-        );
-        if (!mounted) return;
 
-        const updated = { ...ensMap };
-        for (const r of results) {
-          if (r.status === "fulfilled" && r.value.name) {
-            updated[r.value.address.toLowerCase()] = r.value.name;
+        // Process in batches of 3 to avoid rate limiting
+        const BATCH_SIZE = 3;
+        const ENS_TIMEOUT = 5000;
+
+        for (let i = 0; i < uncached.length; i += BATCH_SIZE) {
+          if (!mounted) return;
+          const batch = uncached.slice(i, i + BATCH_SIZE);
+
+          const results = await Promise.allSettled(
+            batch.map(async (h) => {
+              // Race each lookup against a 5-second timeout
+              const lookupPromise = provider.lookupAddress(h.address);
+              const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("ENS lookup timeout")), ENS_TIMEOUT)
+              );
+              const name = await Promise.race([lookupPromise, timeoutPromise]);
+              return { address: h.address, name };
+            })
+          );
+          if (!mounted) return;
+
+          const updated = { ...ensMapRef.current };
+          let changed = false;
+          for (const r of results) {
+            if (r.status === "fulfilled" && r.value.name) {
+              updated[r.value.address.toLowerCase()] = r.value.name;
+              changed = true;
+            }
+          }
+          if (changed) {
+            ensMapRef.current = updated;
+            setEnsMap(updated);
+            try {
+              localStorage.setItem("nakamigos_ens_cache", JSON.stringify(updated));
+            } catch { /* quota exceeded — non-critical */ }
           }
         }
-        setEnsMap(updated);
-        try {
-          localStorage.setItem("nakamigos_ens_cache", JSON.stringify(updated));
-        } catch { /* quota exceeded — non-critical */ }
       } catch (_) {
         /* ENS resolution is best-effort */
       }
@@ -395,6 +420,24 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
           marginBottom: 32,
         }}
       />
+
+      {/* ── Error banner ── */}
+      {error && (
+        <div
+          style={{
+            background: "rgba(255,100,100,0.06)",
+            border: "1px solid rgba(255,100,100,0.12)",
+            borderRadius: 8,
+            padding: "10px 14px",
+            color: "var(--red)",
+            fontFamily: "var(--mono)",
+            fontSize: 10,
+            marginBottom: 16,
+          }}
+        >
+          {error}
+        </div>
+      )}
 
       {/* ── Layout grid ── */}
       <div
