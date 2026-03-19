@@ -308,9 +308,13 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       try {
         const toResolve = holders.slice(0, 15);
         // Only resolve addresses not already cached — read from ref to avoid stale closure
-        const uncached = toResolve.filter(
-          (h) => !ensMapRef.current[h.address?.toLowerCase()]
-        );
+        const uncached = toResolve.filter((h) => {
+          const v = ensMapRef.current[h.address?.toLowerCase()];
+          if (!v) return true;
+          // Handle both string and {name, ts} cache formats
+          const name = typeof v === "string" ? v : v?.name;
+          return !name;
+        });
         if (uncached.length === 0) return;
 
         const { ethers } = await import("ethers");
@@ -482,7 +486,8 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                   const isMedal = i < 3;
                   const medalColor = MEDAL_COLORS[i];
                   const isExpanded = expandedHolder === h.address;
-                  const ensName = h.ens || ensMap[h.address?.toLowerCase()] || null;
+                  const ensRaw = ensMap[h.address?.toLowerCase()];
+                  const ensName = h.ens || (typeof ensRaw === "string" ? ensRaw : ensRaw?.name) || null;
 
                   return (
                     <div key={h.address || i}>
