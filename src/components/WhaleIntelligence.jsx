@@ -1,0 +1,1173 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Eth } from "./Icons";
+import { fetchTopHolders, fetchActivity, fetchWalletNfts, shortenAddress } from "../api";
+
+const SUPPLY = 20000;
+const REFRESH_MS = 30000;
+
+const MEDAL_COLORS = ["#ffd700", "#c0c0c0", "#cd7f32"];
+
+function formatTimeAgo(ts) {
+  const diff = Math.floor((Date.now() - ts) / 1000);
+  if (diff < 0) return "just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+/* ── Section skeleton ── */
+function SectionSkeleton({ rows = 6, height = 48 }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          className="skeleton"
+          style={{
+            height,
+            borderRadius: 12,
+            animationDelay: `${i * 80}ms`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ── Pulsing live badge ── */
+function LiveBadge() {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 5,
+        fontFamily: "var(--mono)",
+        fontSize: 9,
+        fontWeight: 700,
+        letterSpacing: "0.1em",
+        color: "#4ade80",
+        background: "rgba(74, 222, 128, 0.06)",
+        border: "1px solid rgba(74, 222, 128, 0.15)",
+        borderRadius: 6,
+        padding: "3px 8px",
+      }}
+    >
+      <span
+        className="live-dot"
+        style={{ width: 5, height: 5 }}
+      />
+      LIVE
+    </span>
+  );
+}
+
+/* ── Section heading ── */
+function SectionHeading({ title, live, children }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        marginBottom: 20,
+      }}
+    >
+      <h3
+        style={{
+          fontFamily: "var(--serif)",
+          fontSize: 22,
+          fontWeight: 600,
+          color: "var(--text)",
+          margin: 0,
+        }}
+      >
+        {title}
+      </h3>
+      {live && <LiveBadge />}
+      {children}
+    </div>
+  );
+}
+
+/* ── Horizontal concentration bar ── */
+function ConcentrationBar({ label, percent, color = "#c8a850" }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          marginBottom: 5,
+        }}
+      >
+        <span
+          style={{
+            fontFamily: "var(--mono)",
+            fontSize: 11,
+            color: "var(--text-dim)",
+            letterSpacing: "0.04em",
+          }}
+        >
+          {label}
+        </span>
+        <span
+          style={{
+            fontFamily: "var(--mono)",
+            fontSize: 12,
+            fontWeight: 700,
+            color,
+          }}
+        >
+          {percent.toFixed(1)}%
+        </span>
+      </div>
+      <div
+        style={{
+          height: 8,
+          borderRadius: 4,
+          background: "var(--border)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            width: `${Math.min(percent, 100)}%`,
+            height: "100%",
+            borderRadius: 4,
+            background: `linear-gradient(90deg, ${color}, ${color}88)`,
+            transition: "width 0.6s ease",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════
+   MAIN COMPONENT
+   ══════════════════════════════════════════ */
+export default function WhaleIntelligence({ onViewProfile } = {}) {
+  /* ── State ── */
+  const [holders, setHolders] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [loadingHolders, setLoadingHolders] = useState(true);
+  const [loadingActivity, setLoadingActivity] = useState(true);
+  const [holdersLive, setHoldersLive] = useState(false);
+  const [activityLive, setActivityLive] = useState(false);
+  const [expandedHolder, setExpandedHolder] = useState(null);
+  const [expandedNfts, setExpandedNfts] = useState([]);
+  const [loadingNfts, setLoadingNfts] = useState(false);
+
+  const mountedRef = useRef(true);
+
+  /* ── Data fetching ── */
+  const loadHolders = useCallback(async () => {
+    try {
+      const data = await fetchTopHolders({ limit: 25 });
+      if (!mountedRef.current) return;
+      setHolders(data.holders || []);
+      setHoldersLive(!data.fallback);
+    } catch (err) {
+      console.warn("WhaleIntelligence: fetchTopHolders error:", err.message);
+    } finally {
+      if (mountedRef.current) setLoadingHolders(false);
+    }
+  }, []);
+
+  const loadActivity = useCallback(async () => {
+    try {
+      const data = await fetchActivity({ limit: 50 });
+      if (!mountedRef.current) return;
+      setActivities(data.activities || []);
+      setActivityLive(!data.fallback);
+    } catch (err) {
+      console.warn("WhaleIntelligence: fetchActivity error:", err.message);
+    } finally {
+      if (mountedRef.current) setLoadingActivity(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    loadHolders();
+    loadActivity();
+    const iv = setInterval(() => {
+      loadHolders();
+      loadActivity();
+    }, REFRESH_MS);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(iv);
+    };
+  }, [loadHolders, loadActivity]);
+
+  /* ── Expand holder to see their NFTs ── */
+  const toggleHolder = useCallback(
+    async (address) => {
+      if (expandedHolder === address) {
+        setExpandedHolder(null);
+        setExpandedNfts([]);
+        return;
+      }
+      setExpandedHolder(address);
+      setExpandedNfts([]);
+      setLoadingNfts(true);
+      const data = await fetchWalletNfts(address);
+      if (!mountedRef.current) return;
+      setExpandedNfts(data.tokens || []);
+      setLoadingNfts(false);
+    },
+    [expandedHolder]
+  );
+
+  /* ── Derived: holder address set (full addresses) for cross-ref ── */
+  const holderAddressSet = useMemo(() => {
+    const set = new Set();
+    for (const h of holders) {
+      if (h.address) {
+        set.add(h.address.toLowerCase());
+        // Also store shortened version for matching activity from/to
+        set.add(shortenAddress(h.address).toLowerCase());
+      }
+    }
+    return set;
+  }, [holders]);
+
+  /* ── Whale transactions: activities involving a top-25 holder ── */
+  const whaleTransactions = useMemo(() => {
+    if (!holders.length || !activities.length) return [];
+    return activities.filter((a) => {
+      // Use full addresses for matching when available, fall back to shortened
+      const from = (a.fromFull || a.from || "").toLowerCase();
+      const to = (a.toFull || a.to || "").toLowerCase();
+      return holderAddressSet.has(from) || holderAddressSet.has(to);
+    });
+  }, [activities, holders, holderAddressSet]);
+
+  /* ── Accumulation trend ── */
+  const trend = useMemo(() => {
+    if (!whaleTransactions.length) return null;
+    let buys = 0;
+    let sells = 0;
+    for (const tx of whaleTransactions) {
+      const to = (tx.toFull || tx.to || "").toLowerCase();
+      const from = (tx.fromFull || tx.from || "").toLowerCase();
+      if (holderAddressSet.has(to)) buys++;
+      if (holderAddressSet.has(from)) sells++;
+    }
+    return {
+      buys,
+      sells,
+      net: buys - sells,
+      label: buys >= sells ? "ACCUMULATING" : "DISTRIBUTING",
+      color: buys >= sells ? "#4ade80" : "#f87171",
+    };
+  }, [whaleTransactions, holderAddressSet]);
+
+  /* ── Holder distribution stats ── */
+  const distribution = useMemo(() => {
+    if (!holders.length) return null;
+    const totalHeld = holders.reduce((s, h) => s + h.count, 0);
+    const top10 = holders.slice(0, 10).reduce((s, h) => s + h.count, 0);
+    const top25 = holders.slice(0, 25).reduce((s, h) => s + h.count, 0);
+    // Top 100 estimation: we only have top 25, so extrapolate or show what we have
+    return {
+      top10Pct: (top10 / SUPPLY) * 100,
+      top25Pct: (top25 / SUPPLY) * 100,
+      totalHeld,
+    };
+  }, [holders]);
+
+  /* ── Max count for bar width ── */
+  const maxCount = useMemo(
+    () => (holders.length ? holders[0].count : 1),
+    [holders]
+  );
+
+  const isLive = holdersLive || activityLive;
+
+  /* ── ENS resolution for top holders (with localStorage cache) ── */
+  const [ensMap, setEnsMap] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("nakamigos_ens_cache") || "{}");
+    } catch { return {}; }
+  });
+
+  useEffect(() => {
+    if (holders.length === 0) return;
+    let mounted = true;
+
+    async function resolveAll() {
+      try {
+        const toResolve = holders.slice(0, 15);
+        // Only resolve addresses not already cached
+        const uncached = toResolve.filter(
+          (h) => !ensMap[h.address?.toLowerCase()]
+        );
+        if (uncached.length === 0) return;
+
+        const { ethers } = await import("ethers");
+        const provider = new ethers.JsonRpcProvider("https://eth.llamarpc.com");
+        const results = await Promise.allSettled(
+          uncached.map(async (h) => {
+            const name = await provider.lookupAddress(h.address);
+            return { address: h.address, name };
+          })
+        );
+        if (!mounted) return;
+
+        const updated = { ...ensMap };
+        for (const r of results) {
+          if (r.status === "fulfilled" && r.value.name) {
+            updated[r.value.address.toLowerCase()] = r.value.name;
+          }
+        }
+        setEnsMap(updated);
+        try {
+          localStorage.setItem("nakamigos_ens_cache", JSON.stringify(updated));
+        } catch { /* quota exceeded — non-critical */ }
+      } catch (_) {
+        /* ENS resolution is best-effort */
+      }
+    }
+    resolveAll();
+    return () => { mounted = false; };
+  }, [holders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ══ STYLES ══ */
+  const panelStyle = {
+    background: "var(--surface-glass)",
+    border: "1px solid var(--border)",
+    borderRadius: 16,
+    padding: "24px 28px",
+    marginBottom: 24,
+  };
+
+  const alertCardStyle = {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    padding: "12px 16px",
+    background: "rgba(200,170,100,0.04)",
+    border: "1px solid rgba(200,170,100,0.1)",
+    borderRadius: 12,
+    marginBottom: 8,
+    animation: "fadeIn 0.3s ease",
+  };
+
+  return (
+    <section
+      style={{
+        maxWidth: 1200,
+        margin: "0 auto",
+        padding: "40px 20px",
+      }}
+    >
+      {/* ── Header ── */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 8,
+        }}
+      >
+        <h2
+          style={{
+            fontFamily: "var(--serif)",
+            fontSize: 32,
+            fontWeight: 600,
+            color: "var(--text)",
+            margin: 0,
+          }}
+        >
+          Whale Intelligence
+        </h2>
+        {isLive && <LiveBadge />}
+      </div>
+      <div
+        style={{
+          width: 60,
+          height: 2,
+          background: "linear-gradient(90deg, #c8a850, transparent)",
+          marginBottom: 32,
+        }}
+      />
+
+      {/* ── Layout grid ── */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 24,
+          alignItems: "start",
+        }}
+      >
+        {/* ═══════ LEFT COLUMN ═══════ */}
+        <div>
+          {/* ── 1. TOP HOLDERS ── */}
+          <div style={panelStyle}>
+            <SectionHeading title="Top Holders" live={holdersLive}>
+              {!loadingHolders && holders.length > 0 && (
+                <span
+                  style={{
+                    marginLeft: "auto",
+                    fontFamily: "var(--mono)",
+                    fontSize: 10,
+                    color: "var(--text-dim)",
+                  }}
+                >
+                  Top 25 / {SUPPLY.toLocaleString()}
+                </span>
+              )}
+            </SectionHeading>
+
+            {loadingHolders ? (
+              <SectionSkeleton rows={10} height={52} />
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                {holders.map((h, i) => {
+                  const pct = (h.count / SUPPLY) * 100;
+                  const isMedal = i < 3;
+                  const medalColor = MEDAL_COLORS[i];
+                  const isExpanded = expandedHolder === h.address;
+                  const ensName = h.ens || ensMap[h.address?.toLowerCase()] || null;
+
+                  return (
+                    <div key={h.address || i}>
+                      {/* Holder row */}
+                      <div
+                        onClick={() => toggleHolder(h.address)}
+                        className="card-reveal"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "10px 14px",
+                          borderRadius: 12,
+                          background: isMedal
+                            ? `linear-gradient(135deg, ${medalColor}08, transparent)`
+                            : "var(--border)",
+                          border: isMedal
+                            ? `1px solid ${medalColor}20`
+                            : "1px solid var(--border)",
+                          cursor: "pointer",
+                          transition: "background 0.2s",
+                          animationDelay: `${i * 40}ms`,
+                        }}
+                      >
+                        {/* Rank badge */}
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            width: 28,
+                            height: 28,
+                            borderRadius: 8,
+                            display: "grid",
+                            placeItems: "center",
+                            flexShrink: 0,
+                            background: isMedal
+                              ? `${medalColor}15`
+                              : "var(--border)",
+                            color: isMedal ? medalColor : "var(--text-dim)",
+                            border: isMedal
+                              ? `1px solid ${medalColor}25`
+                              : "1px solid transparent",
+                          }}
+                        >
+                          {i + 1}
+                        </span>
+
+                        {/* Address */}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <a
+                            href={`https://etherscan.io/address/${h.address}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              fontFamily: "var(--display)",
+                              fontSize: 13,
+                              fontWeight: 600,
+                              color: isMedal ? medalColor : "var(--text)",
+                              textDecoration: "none",
+                            }}
+                          >
+                            {ensName || shortenAddress(h.address)}
+                          </a>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 1 }}>
+                            {ensName && (
+                              <span
+                                style={{
+                                  fontFamily: "var(--mono)",
+                                  fontSize: 9,
+                                  color: "var(--text-muted)",
+                                }}
+                              >
+                                {shortenAddress(h.address)}
+                              </span>
+                            )}
+                            {onViewProfile && (
+                              <span
+                                onClick={(e) => { e.stopPropagation(); onViewProfile(h.address); }}
+                                style={{
+                                  fontFamily: "var(--mono)",
+                                  fontSize: 9,
+                                  color: "var(--naka-blue)",
+                                  cursor: "pointer",
+                                  opacity: 0.8,
+                                }}
+                                title="View on-chain profile"
+                              >
+                                Profile
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Count & percentage bar */}
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 10,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 80,
+                              height: 6,
+                              borderRadius: 3,
+                              background: "var(--border)",
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${Math.max(
+                                  (h.count / maxCount) * 100,
+                                  2
+                                )}%`,
+                                height: "100%",
+                                borderRadius: 3,
+                                background: isMedal
+                                  ? `linear-gradient(90deg, ${medalColor}, ${medalColor}88)`
+                                  : "linear-gradient(90deg, #c8a850, #c8a85066)",
+                                transition: "width 0.4s ease",
+                              }}
+                            />
+                          </div>
+                          <span
+                            style={{
+                              fontFamily: "var(--mono)",
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: isMedal ? medalColor : "#c8a850",
+                              minWidth: 36,
+                              textAlign: "right",
+                            }}
+                          >
+                            {h.count}
+                          </span>
+                          <span
+                            style={{
+                              fontFamily: "var(--mono)",
+                              fontSize: 9,
+                              color: "var(--text-dim)",
+                              minWidth: 40,
+                              textAlign: "right",
+                            }}
+                          >
+                            {pct.toFixed(2)}%
+                          </span>
+                        </div>
+
+                        {/* Expand indicator */}
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 10,
+                            color: "var(--text-muted)",
+                            transition: "transform 0.2s",
+                            transform: isExpanded
+                              ? "rotate(90deg)"
+                              : "rotate(0deg)",
+                          }}
+                        >
+                          {"\u25B6"}
+                        </span>
+                      </div>
+
+                      {/* Expanded: show wallet NFTs */}
+                      {isExpanded && (
+                        <div
+                          style={{
+                            padding: "12px 16px 12px 54px",
+                            borderLeft: `2px solid ${
+                              isMedal ? medalColor + "30" : "rgba(200,170,100,0.1)"
+                            }`,
+                            marginLeft: 14,
+                            marginTop: 4,
+                            marginBottom: 4,
+                          }}
+                        >
+                          {loadingNfts ? (
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: 8,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              {Array.from({ length: 6 }, (_, j) => (
+                                <div
+                                  key={j}
+                                  className="skeleton"
+                                  style={{
+                                    width: 56,
+                                    height: 56,
+                                    borderRadius: 8,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          ) : expandedNfts.length > 0 ? (
+                            <>
+                              <div
+                                style={{
+                                  fontFamily: "var(--mono)",
+                                  fontSize: 9,
+                                  color: "var(--text-dim)",
+                                  marginBottom: 8,
+                                  letterSpacing: "0.06em",
+                                }}
+                              >
+                                {expandedNfts.length} NAKAMIGOS HELD
+                              </div>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: 6,
+                                  flexWrap: "wrap",
+                                  maxHeight: 180,
+                                  overflowY: "auto",
+                                }}
+                              >
+                                {expandedNfts.slice(0, 30).map((nft) => (
+                                  <div
+                                    key={nft.id}
+                                    title={nft.name}
+                                    style={{
+                                      width: 52,
+                                      height: 52,
+                                      borderRadius: 8,
+                                      overflow: "hidden",
+                                      border:
+                                        "1px solid rgba(200,170,100,0.1)",
+                                    }}
+                                  >
+                                    <img
+                                      src={nft.image}
+                                      alt={nft.name}
+                                      loading="lazy"
+                                      style={{
+                                        width: "100%",
+                                        height: "100%",
+                                        objectFit: "cover",
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                                {expandedNfts.length > 30 && (
+                                  <div
+                                    style={{
+                                      width: 52,
+                                      height: 52,
+                                      borderRadius: 8,
+                                      background: "rgba(200,170,100,0.06)",
+                                      border:
+                                        "1px solid rgba(200,170,100,0.1)",
+                                      display: "grid",
+                                      placeItems: "center",
+                                      fontFamily: "var(--mono)",
+                                      fontSize: 10,
+                                      color: "var(--text-dim)",
+                                    }}
+                                  >
+                                    +{expandedNfts.length - 30}
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <div
+                              style={{
+                                fontFamily: "var(--mono)",
+                                fontSize: 10,
+                                color: "var(--text-muted)",
+                              }}
+                            >
+                              No Nakamigos found for this wallet.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* ── 4. HOLDER DISTRIBUTION ── */}
+          <div style={panelStyle}>
+            <SectionHeading title="Holder Concentration" live={false} />
+
+            {loadingHolders ? (
+              <SectionSkeleton rows={3} height={40} />
+            ) : distribution ? (
+              <div>
+                <ConcentrationBar
+                  label="Top 10 Holders"
+                  percent={distribution.top10Pct}
+                  color="#c8a850"
+                />
+                <ConcentrationBar
+                  label="Top 25 Holders"
+                  percent={distribution.top25Pct}
+                  color="#818cf8"
+                />
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: "12px 16px",
+                    borderRadius: 10,
+                    background: "var(--border)",
+                    border: "1px solid var(--border)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "var(--mono)",
+                      fontSize: 10,
+                      color: "var(--text-dim)",
+                      letterSpacing: "0.06em",
+                    }}
+                  >
+                    TOTAL HELD BY TOP 25
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: "var(--display)",
+                      fontSize: 18,
+                      fontWeight: 700,
+                      color: "var(--text)",
+                    }}
+                  >
+                    {distribution.totalHeld.toLocaleString()}
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: "var(--text-dim)",
+                        fontWeight: 400,
+                        marginLeft: 4,
+                      }}
+                    >
+                      / {SUPPLY.toLocaleString()}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontFamily: "var(--mono)",
+                  fontSize: 11,
+                  color: "var(--text-muted)",
+                }}
+              >
+                No holder data available.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ═══════ RIGHT COLUMN ═══════ */}
+        <div>
+          {/* ── 2. ACCUMULATION TRENDS ── */}
+          <div style={panelStyle}>
+            <SectionHeading title="Accumulation Trends" live={activityLive} />
+
+            {loadingActivity || loadingHolders ? (
+              <SectionSkeleton rows={4} height={44} />
+            ) : trend ? (
+              <div>
+                {/* Trend indicator */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    padding: "16px 20px",
+                    borderRadius: 14,
+                    background: `${trend.color}08`,
+                    border: `1px solid ${trend.color}18`,
+                    marginBottom: 20,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 28,
+                      lineHeight: 1,
+                    }}
+                  >
+                    {trend.net >= 0 ? "\u2191" : "\u2193"}
+                  </span>
+                  <div>
+                    <div
+                      style={{
+                        fontFamily: "var(--display)",
+                        fontSize: 16,
+                        fontWeight: 700,
+                        color: trend.color,
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      Whales are {trend.label}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: "var(--mono)",
+                        fontSize: 10,
+                        color: "var(--text-dim)",
+                        marginTop: 3,
+                      }}
+                    >
+                      {trend.buys} inflows &middot; {trend.sells} outflows
+                      &middot; Net {trend.net >= 0 ? "+" : ""}
+                      {trend.net}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recent whale transactions */}
+                <div
+                  style={{
+                    fontFamily: "var(--mono)",
+                    fontSize: 9,
+                    color: "var(--text-dim)",
+                    letterSpacing: "0.1em",
+                    marginBottom: 10,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Recent Whale Transactions
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    maxHeight: 320,
+                    overflowY: "auto",
+                  }}
+                >
+                  {whaleTransactions.length === 0 ? (
+                    <div
+                      style={{
+                        fontFamily: "var(--mono)",
+                        fontSize: 11,
+                        color: "var(--text-muted)",
+                        padding: 16,
+                      }}
+                    >
+                      No whale transactions detected in recent activity.
+                    </div>
+                  ) : (
+                    whaleTransactions.slice(0, 15).map((tx, i) => (
+                      <div
+                        key={tx.hash ? `${tx.hash}-${i}` : i}
+                        className="card-reveal"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "8px 12px",
+                          borderRadius: 10,
+                          background: "var(--border)",
+                          border: "1px solid var(--border)",
+                          animationDelay: `${i * 40}ms`,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 9,
+                            fontWeight: 600,
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            background: "rgba(74, 222, 128, 0.08)",
+                            color: "#4ade80",
+                            border: "1px solid rgba(74, 222, 128, 0.15)",
+                          }}
+                        >
+                          {tx.type === "sale"
+                            ? "Sale"
+                            : tx.type === "ask"
+                            ? "List"
+                            : tx.type || "Tx"}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: "var(--display)",
+                            fontSize: 12,
+                            color: "var(--text-dim)",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {tx.token?.name || "\u2014"}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 9,
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          {tx.from || "?"} {"\u2192"} {tx.to || "?"}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 11,
+                            color: tx.price ? "#c8a850" : "var(--text-muted)",
+                            marginLeft: "auto",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {tx.price ? (
+                            <>
+                              <Eth />
+                              {tx.price}
+                            </>
+                          ) : (
+                            "\u2014"
+                          )}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 9,
+                            color: "var(--text-muted)",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {formatTimeAgo(tx.time)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontFamily: "var(--mono)",
+                  fontSize: 11,
+                  color: "var(--text-muted)",
+                }}
+              >
+                Insufficient data for trend analysis.
+              </div>
+            )}
+          </div>
+
+          {/* ── 3. WHALE ALERTS ── */}
+          <div style={panelStyle}>
+            <SectionHeading title="Whale Alerts" live={activityLive}>
+              {whaleTransactions.length > 0 && (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontFamily: "var(--mono)",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: "#fbbf24",
+                    background: "rgba(251, 191, 36, 0.1)",
+                    border: "1px solid rgba(251, 191, 36, 0.2)",
+                    borderRadius: 10,
+                    padding: "2px 8px",
+                    animation: "pulse 2s ease-in-out infinite",
+                  }}
+                >
+                  {whaleTransactions.length}
+                </span>
+              )}
+            </SectionHeading>
+
+            {loadingActivity || loadingHolders ? (
+              <SectionSkeleton rows={4} height={52} />
+            ) : whaleTransactions.length === 0 ? (
+              <div
+                style={{
+                  fontFamily: "var(--mono)",
+                  fontSize: 11,
+                  color: "var(--text-muted)",
+                  textAlign: "center",
+                  padding: 32,
+                }}
+              >
+                No whale activity detected recently.
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                  maxHeight: 400,
+                  overflowY: "auto",
+                }}
+              >
+                {whaleTransactions.slice(0, 10).map((tx, i) => {
+                  const isRecent =
+                    Date.now() - tx.time < 600000; // within 10 min
+                  return (
+                    <div
+                      key={tx.hash ? `alert-${tx.hash}-${i}` : `alert-${i}`}
+                      className="card-reveal"
+                      style={{
+                        ...alertCardStyle,
+                        animationDelay: `${i * 60}ms`,
+                        borderColor: isRecent
+                          ? "rgba(251, 191, 36, 0.2)"
+                          : "rgba(200,170,100,0.1)",
+                        position: "relative",
+                      }}
+                    >
+                      {isRecent && (
+                        <span
+                          style={{
+                            position: "absolute",
+                            top: 6,
+                            right: 8,
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            background: "#fbbf24",
+                            animation: "pulse 1.5s ease-in-out infinite",
+                          }}
+                        />
+                      )}
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 10,
+                          background: "rgba(200,170,100,0.06)",
+                          border: "1px solid rgba(200,170,100,0.1)",
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                          fontSize: 16,
+                        }}
+                      >
+                        {"\uD83D\uDC33"}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontFamily: "var(--display)",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: "var(--text)",
+                            marginBottom: 2,
+                          }}
+                        >
+                          {tx.type === "sale"
+                            ? "Whale Sale"
+                            : tx.type === "ask"
+                            ? "Whale Listed"
+                            : tx.type === "bid"
+                            ? "Whale Bid"
+                            : "Whale Move"}{" "}
+                          {tx.token?.name || ""}
+                        </div>
+                        <div
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 9,
+                            color: "var(--text-dim)",
+                          }}
+                        >
+                          {tx.from || "?"} {"\u2192"} {tx.to || "?"}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: "#c8a850",
+                          }}
+                        >
+                          {tx.price ? (
+                            <>
+                              <Eth />
+                              {tx.price}
+                            </>
+                          ) : (
+                            "\u2014"
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            fontFamily: "var(--mono)",
+                            fontSize: 9,
+                            color: "var(--text-muted)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {formatTimeAgo(tx.time)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Inline keyframes for pulse animation ── */}
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.4; }
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+    </section>
+  );
+}

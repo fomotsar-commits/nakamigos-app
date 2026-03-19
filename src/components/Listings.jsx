@@ -1,0 +1,549 @@
+import { useMemo, useState, useEffect, useCallback } from "react";
+import { Eth } from "./Icons";
+import NftImage from "./NftImage";
+import SweepCalculator from "./SweepCalculator";
+import CollectionOffersPanel from "./CollectionOffersPanel";
+import { OPENSEA_ITEM, METADATA_BASE } from "../constants";
+import { fetchTokensByIds, fulfillSeaportOrder } from "../api";
+
+/* ── Sort helpers ── */
+const SORT_OPTIONS = [
+  { id: "price-asc", label: "Price: Low → High" },
+  { id: "price-desc", label: "Price: High → Low" },
+  { id: "rank-asc", label: "Rank: Best First" },
+  { id: "rank-desc", label: "Rank: Highest #" },
+  { id: "id-asc", label: "Token ID: Low" },
+  { id: "id-desc", label: "Token ID: High" },
+];
+
+function sortNfts(nfts, sortId) {
+  const sorted = [...nfts];
+  switch (sortId) {
+    case "price-asc":
+      return sorted.sort((a, b) => (a.price || 0) - (b.price || 0));
+    case "price-desc":
+      return sorted.sort((a, b) => (b.price || 0) - (a.price || 0));
+    case "rank-asc":
+      return sorted.sort((a, b) => (a.rank || 99999) - (b.rank || 99999));
+    case "rank-desc":
+      return sorted.sort((a, b) => (b.rank || 0) - (a.rank || 0));
+    case "id-asc":
+      return sorted.sort((a, b) => Number(a.id) - Number(b.id));
+    case "id-desc":
+      return sorted.sort((a, b) => Number(b.id) - Number(a.id));
+    default:
+      return sorted;
+  }
+}
+
+/* ── Mini price distribution chart ── */
+function PriceDistribution({ listings }) {
+  const bars = useMemo(() => {
+    if (!listings || listings.length < 2) return null;
+    const prices = listings.map(l => l.price).filter(Boolean);
+    if (prices.length < 2) return null;
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    if (max === min) return null;
+    const bucketCount = 12;
+    const step = (max - min) / bucketCount;
+    const buckets = Array(bucketCount).fill(0);
+    for (const p of prices) {
+      const idx = Math.min(Math.floor((p - min) / step), bucketCount - 1);
+      buckets[idx]++;
+    }
+    const maxBucket = Math.max(...buckets);
+    return buckets.map((count, i) => ({
+      count,
+      height: maxBucket > 0 ? (count / maxBucket) * 100 : 0,
+      rangeStart: (min + step * i).toFixed(4),
+      rangeEnd: (min + step * (i + 1)).toFixed(4),
+    }));
+  }, [listings]);
+
+  if (!bars) return null;
+
+  return (
+    <div style={{
+      padding: "16px 20px", borderRadius: 14, marginBottom: 20,
+      background: "var(--surface-glass)", border: "1px solid var(--border)",
+      backdropFilter: "var(--glass-blur)",
+    }}>
+      <div style={{
+        fontFamily: "var(--pixel)", fontSize: 9, color: "var(--text-dim)",
+        letterSpacing: "0.08em", marginBottom: 12,
+      }}>
+        PRICE DISTRIBUTION
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 48 }}>
+        {bars.map((bar, i) => (
+          <div
+            key={i}
+            title={`${bar.rangeStart}–${bar.rangeEnd} ETH: ${bar.count} listings`}
+            style={{
+              flex: 1,
+              height: `${Math.max(bar.height, 4)}%`,
+              borderRadius: "3px 3px 0 0",
+              background: bar.count > 0
+                ? "linear-gradient(180deg, var(--gold), rgba(200, 170, 100, 0.3))"
+                : "var(--border)",
+              transition: "height 0.3s ease",
+              cursor: "default",
+            }}
+          />
+        ))}
+      </div>
+      <div style={{
+        display: "flex", justifyContent: "space-between", marginTop: 6,
+        fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)",
+      }}>
+        <span>{bars[0].rangeStart} ETH</span>
+        <span>{bars[bars.length - 1].rangeEnd} ETH</span>
+      </div>
+    </div>
+  );
+}
+
+/* ── Time ago formatter ── */
+function formatTimeAgo(ts) {
+  if (!ts) return "";
+  const diff = Math.floor((Date.now() - ts) / 1000);
+  if (diff < 0) return "just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, onPick, wallet, onConnect, addToast }) {
+  const [extraTokens, setExtraTokens] = useState([]);
+  const [sortBy, setSortBy] = useState("price-asc");
+  const [maxPrice, setMaxPrice] = useState("");
+
+  // Fetch metadata for listed tokens not in gallery data
+  useEffect(() => {
+    if (!listings || listings.length === 0) return;
+    const knownIds = new Set(tokens.map(t => String(t.id)));
+    const missingIds = listings
+      .map(l => String(l.tokenId))
+      .filter(id => !knownIds.has(id));
+    const uniqueMissing = [...new Set(missingIds)];
+    if (uniqueMissing.length === 0) return;
+
+    fetchTokensByIds(uniqueMissing).then(fetched => {
+      if (fetched.length > 0) setExtraTokens(fetched);
+    });
+  }, [listings, tokens]);
+
+  // Combined token lookup: gallery tokens + fetched extras
+  const allTokens = useMemo(() => {
+    const map = new Map();
+    for (const t of tokens) map.set(String(t.id), t);
+    for (const t of extraTokens) map.set(String(t.id), t);
+    return map;
+  }, [tokens, extraTokens]);
+
+  // Merge listing data with token metadata where possible
+  const listedNfts = useMemo(() => {
+    if (!listings || listings.length === 0) return [];
+
+    return listings.map(listing => {
+      const token = allTokens.get(String(listing.tokenId));
+      return {
+        id: listing.tokenId,
+        name: token?.name || `Nakamigos #${listing.tokenId}`,
+        image: token?.image || `${METADATA_BASE}/${listing.tokenId}.png`,
+        imageLarge: token?.imageLarge || `${METADATA_BASE}/${listing.tokenId}.png`,
+        attributes: token?.attributes || [],
+        rank: token?.rank || null,
+        price: listing.price,
+        priceWei: listing.priceWei,
+        priceUsd: listing.priceUsd,
+        marketplace: listing.marketplace,
+        marketplaceIcon: listing.marketplaceIcon,
+        maker: listing.maker,
+        owner: token?.owner || listing.maker,
+        orderData: listing.orderData,
+        orderHash: listing.orderHash,
+        protocolAddress: listing.protocolAddress,
+      };
+    });
+  }, [listings, allTokens]);
+
+  // Recent sales for fallback display (deduplicated by token ID, most recent sale per token)
+  const recentSales = useMemo(() => {
+    if (!activities || activities.length === 0) return [];
+    const seen = new Set();
+    return activities
+      .filter(a => {
+        if (a.type !== "sale" || !a.token?.id || !a.price) return false;
+        if (seen.has(a.token.id)) return false;
+        seen.add(a.token.id);
+        return true;
+      })
+      .slice(0, 24)
+      .map(a => {
+        const token = tokens.find(t => String(t.id) === String(a.token.id));
+        return {
+          id: a.token.id,
+          name: token?.name || `Nakamigos ${a.token.name || "#" + a.token.id}`,
+          image: token?.image || `${METADATA_BASE}/${a.token.id}.png`,
+          imageLarge: token?.imageLarge || `${METADATA_BASE}/${a.token.id}.png`,
+          attributes: token?.attributes || [],
+          rank: token?.rank || null,
+          salePrice: a.price,
+          from: a.from,
+          to: a.to,
+          time: a.time,
+          marketplace: a.marketplace,
+        };
+      });
+  }, [activities, tokens]);
+
+  // Sorted + filtered listings
+  const displayNfts = useMemo(() => {
+    let items = listedNfts;
+    if (maxPrice) {
+      const cap = parseFloat(maxPrice);
+      if (!isNaN(cap) && cap > 0) {
+        items = items.filter(n => n.price != null && n.price <= cap);
+      }
+    }
+    return sortNfts(items, sortBy);
+  }, [listedNfts, sortBy, maxPrice]);
+
+  const [buying, setBuying] = useState(null); // tokenId being purchased
+
+  const handleBuy = useCallback(async (nft, e) => {
+    e.stopPropagation();
+    if (!wallet) {
+      onConnect?.();
+      return;
+    }
+    if (!nft.orderHash) {
+      window.open(OPENSEA_ITEM(nft.id), "_blank", "noopener,noreferrer");
+      return;
+    }
+    setBuying(nft.id);
+    addToast?.(`Purchasing Nakamigos #${nft.id}...`, "info");
+
+    const result = await fulfillSeaportOrder(nft);
+
+    if (result.success) {
+      addToast?.(`Success! Bought #${nft.id} — tx: ${result.hash.slice(0, 10)}...`, "success");
+    } else if (result.error === "rejected") {
+      addToast?.("Transaction cancelled", "info");
+    } else if (result.error === "insufficient") {
+      addToast?.("Insufficient ETH balance", "error");
+    } else {
+      addToast?.(result.message || "Purchase failed", "error");
+    }
+    setBuying(null);
+  }, [wallet, onConnect, addToast]);
+
+  const hasRealListings = listedNfts.length > 0;
+  const hasRecentSales = recentSales.length > 0;
+  const floor = stats?.floor || null;
+
+  // Price stats computed from listings
+  const priceStats = useMemo(() => {
+    if (!hasRealListings) return null;
+    const prices = listedNfts.map(l => l.price).filter(Boolean);
+    if (prices.length === 0) return null;
+    const avg = prices.reduce((s, p) => s + p, 0) / prices.length;
+    const median = [...prices].sort((a, b) => a - b)[Math.floor(prices.length / 2)];
+    return { avg, median, min: Math.min(...prices), max: Math.max(...prices) };
+  }, [listedNfts, hasRealListings]);
+
+  const sourceLabel = listingsSource === "opensea"
+    ? "OpenSea"
+    : listingsSource
+      ? listingsSource
+      : null;
+
+  const listedPct = stats?.supply ? ((listedNfts.length / stats.supply) * 100).toFixed(1) : null;
+
+  return (
+    <section className="listings-section">
+      <div className="listings-title">FLOOR & LISTINGS</div>
+      <div className="listings-subtitle">
+        {hasRealListings
+          ? `${listedNfts.length} Nakamigos currently listed for sale across marketplaces.`
+          : "Live floor price and recent market activity for Nakamigos."}
+      </div>
+
+      {/* Stats Row */}
+      <div className="listings-stats">
+        <div className="listings-stat-card">
+          <div className="listings-stat-label">FLOOR PRICE</div>
+          <div className="listings-stat-value" style={{ color: "var(--gold)" }}>
+            {floor != null ? <><Eth size={16} /> {floor.toFixed(4)}</> : "\u2014"}
+          </div>
+        </div>
+        <div className="listings-stat-card">
+          <div className="listings-stat-label">LISTED</div>
+          <div className="listings-stat-value" style={{ color: "var(--naka-blue)" }}>
+            {hasRealListings ? listedNfts.length : "\u2014"}
+            {listedPct && hasRealListings && (
+              <span style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 400, marginLeft: 6 }}>
+                ({listedPct}%)
+              </span>
+            )}
+          </div>
+        </div>
+        {priceStats && (
+          <div className="listings-stat-card">
+            <div className="listings-stat-label">AVG / MEDIAN</div>
+            <div className="listings-stat-value" style={{ color: "var(--text)", fontSize: 18 }}>
+              <Eth size={14} /> {priceStats.avg.toFixed(4)}
+              <span style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 400, marginLeft: 4 }}>
+                / {priceStats.median.toFixed(4)}
+              </span>
+            </div>
+          </div>
+        )}
+        <div className="listings-stat-card">
+          <div className="listings-stat-label">OWNERS</div>
+          <div className="listings-stat-value" style={{ color: "var(--green)" }}>
+            {stats?.owners?.toLocaleString() || "\u2014"}
+          </div>
+        </div>
+        <div className="listings-stat-card">
+          <div className="listings-stat-label">SUPPLY</div>
+          <div className="listings-stat-value" style={{ color: "var(--text)" }}>
+            {stats?.supply?.toLocaleString() || "20,000"}
+          </div>
+        </div>
+        {hasRecentSales && !hasRealListings && (
+          <div className="listings-stat-card">
+            <div className="listings-stat-label">RECENT SALES</div>
+            <div className="listings-stat-value" style={{ color: "var(--naka-blue)" }}>
+              {recentSales.length}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Collection & Trait Offers */}
+      <CollectionOffersPanel wallet={wallet} onConnect={onConnect} addToast={addToast} />
+
+      {/* Loading state with skeleton cards */}
+      {listingsLoading && !hasRealListings && (
+        <>
+          <div style={{
+            padding: "12px 18px", borderRadius: 10, marginBottom: 20,
+            background: "rgba(111, 168, 220, 0.04)", border: "1px solid rgba(111, 168, 220, 0.08)",
+            fontFamily: "var(--mono)", fontSize: 11, color: "var(--naka-blue)",
+            display: "flex", alignItems: "center", gap: 8,
+          }}>
+            <span className="pulse-dot" /> Fetching live listings from marketplaces...
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 20 }}>
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="skeleton-card card-reveal" style={{ animationDelay: `${i * 50}ms` }}>
+                <div className="skeleton skeleton-image" />
+                <div className="skeleton-info">
+                  <div className="skeleton skeleton-line" style={{ width: "75%" }} />
+                  <div className="skeleton skeleton-line short" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Data source indicator — live listings */}
+      {hasRealListings && (
+        <div style={{
+          padding: "8px 14px", borderRadius: 8, marginBottom: 16,
+          background: "rgba(74, 222, 128, 0.04)", border: "1px solid rgba(74, 222, 128, 0.1)",
+          fontFamily: "var(--mono)", fontSize: 10, color: "var(--green)",
+          display: "flex", alignItems: "center", gap: 6,
+        }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--green)", display: "inline-block" }} />
+          LIVE — Real active listings via {sourceLabel}
+        </div>
+      )}
+
+      {/* Fallback state — show recent sales or marketplace links */}
+      {!listingsLoading && !hasRealListings && (
+        <div style={{
+          padding: "12px 18px", borderRadius: 10, marginBottom: 20,
+          background: "rgba(111, 168, 220, 0.04)", border: "1px solid rgba(111, 168, 220, 0.08)",
+          fontFamily: "var(--mono)", fontSize: 11, color: "var(--naka-blue)",
+          display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
+        }}>
+          <span style={{ fontSize: 14 }}>{"\u2139"}</span>
+          <span>
+            {hasRecentSales
+              ? "Live listing data requires API configuration. Showing recent sales from the blockchain below."
+              : "Listing data temporarily unavailable."
+            }
+          </span>
+          <span style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
+            <a href="https://opensea.io/collection/nakamigos" target="_blank" rel="noopener noreferrer"
+              style={{ color: "var(--naka-blue)", textDecoration: "underline", fontSize: 11 }}>
+              Browse on OpenSea
+            </a>
+          </span>
+        </div>
+      )}
+
+      {/* Price distribution chart */}
+      {hasRealListings && <PriceDistribution listings={listedNfts} />}
+
+      {/* Sort & filter controls */}
+      {hasRealListings && (
+        <div style={{
+          display: "flex", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap",
+        }}>
+          <div style={{
+            display: "flex", alignItems: "center", gap: 6,
+          }}>
+            <label style={{
+              fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)",
+              letterSpacing: "0.08em",
+            }}>
+              SORT
+            </label>
+            <select
+              value={sortBy}
+              onChange={e => setSortBy(e.target.value)}
+              style={{
+                fontFamily: "var(--mono)", fontSize: 11,
+                background: "var(--surface)", color: "var(--text)",
+                border: "1px solid var(--border)", borderRadius: 8,
+                padding: "6px 10px", cursor: "pointer",
+                outline: "none",
+              }}
+            >
+              {SORT_OPTIONS.map(o => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          <div style={{
+            display: "flex", alignItems: "center", gap: 6,
+          }}>
+            <label style={{
+              fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)",
+              letterSpacing: "0.08em",
+            }}>
+              MAX PRICE
+            </label>
+            <input
+              type="text"
+              placeholder="No limit"
+              value={maxPrice}
+              onChange={e => setMaxPrice(e.target.value)}
+              style={{
+                fontFamily: "var(--mono)", fontSize: 11, width: 90,
+                background: "var(--surface)", color: "var(--text)",
+                border: "1px solid var(--border)", borderRadius: 8,
+                padding: "6px 10px", outline: "none",
+              }}
+            />
+            <span style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)" }}>ETH</span>
+          </div>
+          {maxPrice && displayNfts.length !== listedNfts.length && (
+            <span style={{
+              fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
+            }}>
+              Showing {displayNfts.length} of {listedNfts.length}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Main content: grid + sweep calculator sidebar */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 24, alignItems: "start" }}>
+        <div>
+          {/* Section label when showing recent sales */}
+          {!hasRealListings && hasRecentSales && (
+            <div style={{
+              fontFamily: "var(--pixel)", fontSize: 9, color: "var(--text-dim)",
+              letterSpacing: "0.08em", marginBottom: 12, paddingLeft: 2,
+            }}>
+              RECENT SALES
+            </div>
+          )}
+
+          {/* Listings Grid */}
+          <div className="listings-grid">
+            {(hasRealListings ? displayNfts : hasRecentSales ? recentSales : tokens.slice(0, 24)).map((nft, idx) => (
+              <div key={`${nft.id}-${idx}`} className="listing-card" onClick={() => onPick(nft)}>
+                <div className="listing-card-image">
+                  <NftImage nft={nft} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  {nft.rank && <div className="listing-card-rank">#{nft.rank}</div>}
+                  {nft.marketplace && (
+                    <div style={{
+                      position: "absolute", top: 6, left: 6, padding: "2px 6px",
+                      borderRadius: 4, fontSize: 9, fontFamily: "var(--mono)",
+                      background: "rgba(0,0,0,0.7)", color: "#fff", letterSpacing: "0.04em",
+                    }}>
+                      {nft.marketplace}
+                    </div>
+                  )}
+                </div>
+                <div className="listing-card-body">
+                  <div className="listing-card-name">{nft.name}</div>
+                  {nft.price ? (
+                    <div className="listing-card-price">
+                      <Eth size={12} /> {nft.price.toFixed(4)}
+                      {nft.priceUsd && (
+                        <span className="listing-card-usd" style={{ marginLeft: 6 }}>
+                          ${nft.priceUsd.toFixed(0)}
+                        </span>
+                      )}
+                    </div>
+                  ) : nft.salePrice ? (
+                    <div className="listing-card-price" style={{ color: "var(--text-dim)" }}>
+                      <Eth size={12} /> {nft.salePrice.toFixed(4)}
+                      <span style={{ fontSize: 9, color: "var(--text-dim)", marginLeft: 4 }}>sold</span>
+                      {nft.time && (
+                        <span style={{ fontSize: 9, color: "var(--text-muted)", marginLeft: 4 }}>
+                          {formatTimeAgo(nft.time)}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
+                      {floor != null ? `Floor: ${floor.toFixed(4)} ETH` : "View on marketplace"}
+                    </div>
+                  )}
+                  <div className="listing-card-actions">
+                    {nft.orderHash && nft.price ? (
+                      <button
+                        className="listing-btn-buy"
+                        disabled={buying === nft.id}
+                        onClick={(e) => handleBuy(nft, e)}
+                        style={{ cursor: buying === nft.id ? "wait" : "pointer" }}
+                      >
+                        {buying === nft.id ? "Buying..." : !wallet ? "Connect & Buy" : `Buy ${nft.price.toFixed(4)} ETH`}
+                      </button>
+                    ) : (
+                      <a
+                        href={OPENSEA_ITEM(nft.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="listing-btn-buy"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {nft.price ? "Buy on OpenSea" : "OpenSea"}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Sweep Calculator Sidebar */}
+        <div>
+          <SweepCalculator stats={stats} listings={hasRealListings ? listedNfts : null} wallet={wallet} onConnect={onConnect} addToast={addToast} />
+        </div>
+      </div>
+    </section>
+  );
+}
