@@ -217,8 +217,9 @@ function usePhysics(pieces, containerRef, phase) {
         b.vy *= 0.999;
         b.rotV *= 0.998;
         b.speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+        // Reduced trail for performance (3 instead of 6)
         b.trail.push({ x: b.x, y: b.y, rot: b.rot, t: now });
-        if (b.trail.length > 6) b.trail.shift();
+        if (b.trail.length > 3) b.trail.shift();
       }
 
       // ═══ Wall bounces ═══
@@ -430,7 +431,7 @@ function ParticleCanvas() {
       [160, 130, 100],  // bronze
     ];
 
-    const particles = Array.from({ length: 120 }, () => ({
+    const particles = Array.from({ length: 50 }, () => ({
       x: Math.random() * w(),
       y: Math.random() * h(),
       vx: (Math.random() - 0.5) * 0.3,
@@ -1005,7 +1006,7 @@ export default function SplashScreen({ onComplete }) {
       </div>
 
       {/* ═══ BOKEH BACKGROUND ═══ */}
-      <BokehOrbs count={14} />
+      <BokehOrbs count={8} />
 
       {/* ═══ PARTICLE SYSTEM — golden energy motes ═══ */}
       <ParticleCanvas />
@@ -1023,22 +1024,15 @@ export default function SplashScreen({ onComplete }) {
         transition: "background 0.1s ease-out",
       }} />
 
-      {/* ═══ CONSTELLATION LINES ═══ */}
-      <svg style={{ position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none" }} width="100%" height="100%">
-        {constellationLines.map((l, i) => (
-          <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-            stroke={`rgba(0,255,255,${l.opacity})`} strokeWidth="1"
-            style={{ filter: `drop-shadow(0 0 4px rgba(0,255,255,${l.opacity}))` }}
-          />
-        ))}
-      </svg>
+      {/* Constellation lines removed for performance */}
 
       {/* ═══ BOUNCING ART PIECES ═══ */}
       {positions.map((pos, i) => {
         const piece = ART_PIECES[i];
         const glowIntensity = pos.glow;
         const velocityChroma = Math.min(pos.speed * 2, 1);
-        const depthBlur = Math.max(0, Math.min((pos.mouseDist - 300) / 800, 1));
+        // Disabled depth blur for performance — was causing per-frame filter recalc
+        const depthBlur = 0;
         const holoAngle = (pos.x + pos.y + pos.holo * 360) % 360;
 
         return (
@@ -1114,21 +1108,13 @@ export default function SplashScreen({ onComplete }) {
                 pointerEvents: "none",
               }} />
 
-              {/* Glass floor reflection */}
+              {/* Subtle bottom shadow instead of full reflection (perf) */}
               <div style={{
-                position: "absolute", left: 0, right: 0, top: "100%",
-                height: "50%", zIndex: 0, pointerEvents: "none",
-                overflow: "hidden", borderRadius: "0 0 12px 12px",
-                transform: "scaleY(-1)",
-                maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, transparent 80%)",
-                WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, transparent 80%)",
-                filter: "blur(2px) brightness(0.5)",
-              }}>
-                <img src={piece.src} alt="" style={{
-                  width: "100%", height: "auto", objectFit: "contain", display: "block",
-                  borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
-                }} />
-              </div>
+                position: "absolute", left: "10%", right: "10%", top: "100%",
+                height: 20, zIndex: 0, pointerEvents: "none",
+                background: "radial-gradient(ellipse at center, rgba(200,170,100,0.15) 0%, transparent 70%)",
+                filter: "blur(8px)",
+              }} />
 
               {/* RGB glitch split on mouse proximity */}
               {pos.glitch > 0.05 && (
