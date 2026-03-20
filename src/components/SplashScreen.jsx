@@ -1038,7 +1038,7 @@ export default function SplashScreen({ onComplete }) {
         const piece = ART_PIECES[i];
         const glowIntensity = pos.glow;
         const velocityChroma = Math.min(pos.speed * 2, 1);
-        const depthBlur = Math.max(0, Math.min((pos.mouseDist - 200) / 600, 2));
+        const depthBlur = Math.max(0, Math.min((pos.mouseDist - 300) / 800, 1));
         const holoAngle = (pos.x + pos.y + pos.holo * 360) % 360;
 
         return (
@@ -1090,7 +1090,7 @@ export default function SplashScreen({ onComplete }) {
                 padding: 2,
                 zIndex: 2,
               }}>
-                <div style={{ width: "100%", height: "100%", borderRadius: 12, background: "rgba(5,0,15,0.85)" }} />
+                <div style={{ width: "100%", height: "100%", borderRadius: 12, background: "rgba(5,0,15,0.7)" }} />
               </div>
               {/* Outer glow */}
               <div style={{
@@ -1104,7 +1104,7 @@ export default function SplashScreen({ onComplete }) {
                 width: "100%", height: "auto", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
-                filter: `${piece.pixel ? "saturate(1.8) contrast(1.2) brightness(1.1)" : "saturate(1.6) contrast(1.15) brightness(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
+                filter: `${piece.pixel ? "saturate(1.8) contrast(1.2) brightness(1.25)" : "saturate(1.6) contrast(1.15) brightness(1.2)"} hue-rotate(${velocityChroma * 15}deg)`,
               }} />
 
               {/* Holographic shimmer overlay — luxury prismatic */}

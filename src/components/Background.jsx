@@ -55,16 +55,16 @@ const BG_ART = [
   // ── Left edge ──
   { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-4vw", top: "5vh" }, w: "clamp(350px, 38vw, 580px)", rot: -3, drift: { x: 6, y: 5 }, dur: 30 },
   { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-2vw", top: "55vh" }, w: "clamp(320px, 34vw, 520px)", rot: 4, drift: { x: 8, y: -4 }, dur: 36 },
-  { src: "/splash/angel.png", pos: { left: "2vw", bottom: "5vh" }, w: "clamp(250px, 28vw, 420px)", rot: -5, drift: { x: -6, y: -5 }, dur: 26 },
+  { src: "/splash/angel.png", pos: { left: "-3vw", bottom: "15vh" }, w: "clamp(250px, 28vw, 420px)", rot: -5, drift: { x: -6, y: -5 }, dur: 26 },
 
   // ── Right edge ──
   { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { right: "-3vw", top: "8vh" }, w: "clamp(320px, 36vw, 540px)", rot: 3, drift: { x: -5, y: 7 }, dur: 28 },
   { src: "/splash/sartoshi3d.png", pos: { right: "-2vw", top: "45vh" }, w: "clamp(280px, 30vw, 460px)", rot: -2, drift: { x: -7, y: 4 }, dur: 34 },
-  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { right: "0vw", bottom: "8vh" }, w: "clamp(300px, 33vw, 500px)", rot: 5, drift: { x: 8, y: -5 }, dur: 32 },
+  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { right: "-2vw", bottom: "2vh" }, w: "clamp(280px, 30vw, 460px)", rot: 5, drift: { x: 8, y: -5 }, dur: 32 },
 
   // ── Center areas ──
   { src: "/splash/ninja.png", pos: { left: "18vw", top: "15vh" }, w: "clamp(200px, 24vw, 380px)", rot: 2, drift: { x: 5, y: 6 }, dur: 24 },
-  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "25vw", bottom: "15vh" }, w: "clamp(280px, 30vw, 460px)", rot: -3, drift: { x: 6, y: -7 }, dur: 30 },
+  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "30vw", bottom: "30vh" }, w: "clamp(260px, 28vw, 420px)", rot: -3, drift: { x: 6, y: -7 }, dur: 30 },
   { src: "/splash/GVsANPZW4AAv1XY.jpg", pos: { right: "15vw", top: "30vh" }, w: "clamp(200px, 22vw, 340px)", rot: -4, drift: { x: -5, y: 6 }, dur: 27 },
 
   // ── Top strip ──
