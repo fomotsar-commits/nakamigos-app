@@ -51,11 +51,18 @@ function getColors() {
 
 // ═══ Ghost art — barely visible, deeply atmospheric ═══
 const BG_ART = [
-  { src: "/splash/watercolor.png", pos: { left: "-8vw", top: "-8vh" }, w: "clamp(400px, 48vw, 750px)", rot: -3, drift: { x: 8, y: 6 }, dur: 30 },
-  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { right: "-5vw", top: "-10vh" }, w: "clamp(350px, 40vw, 600px)", rot: 4, drift: { x: -6, y: 8 }, dur: 28 },
-  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { right: "-6vw", bottom: "-8vh" }, w: "clamp(380px, 45vw, 700px)", rot: 5, drift: { x: 10, y: -5 }, dur: 32 },
-  { src: "/splash/angel.png", pos: { left: "5vw", bottom: "-5vh" }, w: "clamp(250px, 28vw, 420px)", rot: -5, drift: { x: -8, y: -6 }, dur: 26 },
-  { src: "/splash/sartoshi3d.png", pos: { right: "20vw", top: "35vh" }, w: "clamp(200px, 22vw, 360px)", rot: 3, drift: { x: 5, y: 7 }, dur: 24 },
+  { src: "/splash/watercolor.png", pos: { left: "-8vw", top: "-8vh" }, w: "clamp(350px, 42vw, 650px)", rot: -3, drift: { x: 8, y: 6 }, dur: 30 },
+  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { right: "-5vw", top: "-10vh" }, w: "clamp(300px, 35vw, 550px)", rot: 4, drift: { x: -6, y: 8 }, dur: 28 },
+  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { right: "-6vw", bottom: "-8vh" }, w: "clamp(320px, 38vw, 600px)", rot: 5, drift: { x: 10, y: -5 }, dur: 32 },
+  { src: "/splash/angel.png", pos: { left: "5vw", bottom: "-5vh" }, w: "clamp(220px, 25vw, 380px)", rot: -5, drift: { x: -8, y: -6 }, dur: 26 },
+  { src: "/splash/sartoshi3d.png", pos: { right: "20vw", top: "35vh" }, w: "clamp(180px, 20vw, 320px)", rot: 3, drift: { x: 5, y: 7 }, dur: 24 },
+  // New art — scattered across the viewport
+  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { left: "30vw", top: "5vh" }, w: "clamp(280px, 30vw, 480px)", rot: -2, drift: { x: -7, y: 5 }, dur: 34 },
+  { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-3vw", top: "40vh" }, w: "clamp(300px, 32vw, 500px)", rot: 6, drift: { x: 9, y: -4 }, dur: 36 },
+  { src: "/splash/G-FPcYdXMAAKsWR.jpg", pos: { right: "5vw", bottom: "20vh" }, w: "clamp(240px, 26vw, 400px)", rot: -4, drift: { x: -5, y: 7 }, dur: 27 },
+  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { right: "35vw", bottom: "-3vh" }, w: "clamp(260px, 28vw, 440px)", rot: 2, drift: { x: 6, y: -8 }, dur: 30 },
+  { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "50vw", top: "50vh" }, w: "clamp(200px, 22vw, 350px)", rot: -3, drift: { x: -4, y: 6 }, dur: 29 },
+  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { right: "40vw", top: "10vh" }, w: "clamp(220px, 24vw, 370px)", rot: 4, drift: { x: 7, y: -3 }, dur: 31 },
 ];
 
 function GhostArt({ art, opacity }) {
@@ -82,7 +89,7 @@ function GhostArt({ art, opacity }) {
         alt=""
         onLoad={() => setLoaded(true)}
         style={{
-          width: "100%", height: "100%", objectFit: "cover", display: "block",
+          width: "100%", height: "100%", objectFit: "contain", display: "block",
           filter: "blur(1px) saturate(0.6) brightness(0.7) contrast(0.9)",
           maskImage: "radial-gradient(ellipse 70% 70% at center, black 20%, transparent 75%)",
           WebkitMaskImage: "radial-gradient(ellipse 70% 70% at center, black 20%, transparent 75%)",

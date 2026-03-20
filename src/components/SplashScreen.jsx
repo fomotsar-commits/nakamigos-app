@@ -3,15 +3,27 @@ import { motion, AnimatePresence } from "framer-motion";
 
 // ═══ Art pieces config — wide size variation ═══
 const ART_PIECES = [
-  { src: "/splash/watercolor.png", size: 450, pixel: false },
-  { src: "/splash/HBbsuPEacAAX0VA.jpg", size: 280, pixel: false },
-  { src: "/splash/HBl2oMKbIAA813y.jpg", size: 380, pixel: false },
+  { src: "/splash/watercolor.png", size: 420, pixel: false },
+  { src: "/splash/HBbsuPEacAAX0VA.jpg", size: 260, pixel: false },
+  { src: "/splash/HBl2oMKbIAA813y.jpg", size: 360, pixel: false },
   { src: "/splash/angel.png", size: 220, pixel: false },
-  { src: "/splash/sartoshi3d.png", size: 420, pixel: false },
-  { src: "/splash/G24BZRrakAA1M_9.jpg", size: 340, pixel: false },
-  { src: "/splash/frogking.png", size: 300, pixel: true },
+  { src: "/splash/sartoshi3d.png", size: 380, pixel: false },
+  { src: "/splash/G24BZRrakAA1M_9.jpg", size: 320, pixel: false },
+  { src: "/splash/frogking.png", size: 280, pixel: true },
   { src: "/splash/skeleton.png", size: 180, pixel: true },
-  { src: "/splash/ninja.png", size: 250, pixel: true },
+  { src: "/splash/ninja.png", size: 240, pixel: true },
+  // New art
+  { src: "/splash/G--r5iuXIAEPwLt.jpg", size: 340, pixel: false },
+  { src: "/splash/G-AVjGGakAAuW7Z.jpg", size: 300, pixel: false },
+  { src: "/splash/G-FPcYdXMAAKsWR.jpg", size: 280, pixel: false },
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", size: 320, pixel: false },
+  { src: "/splash/GVsANPZW4AAv1XY.jpg", size: 200, pixel: true },
+  { src: "/splash/G_dkPgxX0AA-9SG.jpg", size: 340, pixel: false },
+  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", size: 220, pixel: false },
+  { src: "/splash/HA5nUQ_bsAIHd55.jpg", size: 360, pixel: false },
+  { src: "/splash/HBTG_oqa0AAzPs4.jpg", size: 350, pixel: false },
+  { src: "/splash/HC6HNXsW4AA-UwM.jpg", size: 300, pixel: false },
+  { src: "/splash/HCIMNrZWYAAqbo1.jpg", size: 280, pixel: false },
 ];
 
 // ═══ Nakamigo face formation positions (normalized 0-1) ═══
@@ -894,7 +906,7 @@ export default function SplashScreen({ onComplete }) {
                   opacity, filter: "blur(3px) saturate(0.5)",
                 }}>
                   <img src={piece.src} alt="" style={{
-                    width: "100%", height: "100%", objectFit: "cover", borderRadius: 12,
+                    width: "100%", height: "100%", objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                   }} />
                 </div>
@@ -930,7 +942,7 @@ export default function SplashScreen({ onComplete }) {
 
               {/* The artwork */}
               <img src={piece.src} alt="" style={{
-                width: "100%", height: "100%", objectFit: "cover", display: "block",
+                width: "100%", height: "100%", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
                 filter: `${piece.pixel ? "saturate(1.4) contrast(1.1)" : "saturate(1.2) contrast(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
@@ -948,7 +960,7 @@ export default function SplashScreen({ onComplete }) {
                 <>
                   <img src={piece.src} alt="" style={{
                     position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "cover", borderRadius: 12,
+                    objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                     zIndex: 3, mixBlendMode: "screen",
                     opacity: pos.glitch * 0.6,
@@ -958,7 +970,7 @@ export default function SplashScreen({ onComplete }) {
                   }} />
                   <img src={piece.src} alt="" style={{
                     position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "cover", borderRadius: 12,
+                    objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                     zIndex: 3, mixBlendMode: "screen",
                     opacity: pos.glitch * 0.5,
@@ -980,7 +992,7 @@ export default function SplashScreen({ onComplete }) {
                 <>
                   <img src={piece.src} alt="" style={{
                     position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "cover", borderRadius: 12,
+                    objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                     zIndex: 3, mixBlendMode: "screen",
                     opacity: velocityChroma * 0.3,
@@ -990,7 +1002,7 @@ export default function SplashScreen({ onComplete }) {
                   }} />
                   <img src={piece.src} alt="" style={{
                     position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "cover", borderRadius: 12,
+                    objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                     zIndex: 3, mixBlendMode: "screen",
                     opacity: velocityChroma * 0.25,
