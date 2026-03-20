@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Eth } from "./Icons";
 import { fetchActivity, fetchTopHolders, shortenAddress } from "../api";
 
@@ -61,6 +61,80 @@ export default function Whales() {
     return () => { mounted = false; clearInterval(iv); };
   }, []);
 
+  /* ── ENS resolution for top holders ── */
+  const [ensMap, setEnsMap] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("nakamigos_ens_cache") || "{}"); } catch { return {}; }
+  });
+  const ensRef = useRef(ensMap);
+  useEffect(() => { ensRef.current = ensMap; }, [ensMap]);
+
+  useEffect(() => {
+    if (holders.length === 0) return;
+    let mounted = true;
+
+    async function resolveEns() {
+      try {
+        const uncached = holders.slice(0, 15).filter(h => {
+          if (h.ens) return false; // already has ENS from API/fallback
+          const v = ensRef.current[h.address?.toLowerCase()];
+          const name = typeof v === "string" ? v : v?.name;
+          return !name;
+        });
+        if (uncached.length === 0) {
+          // Apply cached names to holders missing ens
+          applyCache();
+          return;
+        }
+
+        const { ethers } = await import("ethers");
+        const provider = new ethers.JsonRpcProvider("https://eth.llamarpc.com");
+
+        for (let i = 0; i < uncached.length; i += 3) {
+          if (!mounted) return;
+          const batch = uncached.slice(i, i + 3);
+          const results = await Promise.allSettled(
+            batch.map(async h => {
+              const name = await Promise.race([
+                provider.lookupAddress(h.address),
+                new Promise((_, rej) => setTimeout(() => rej(), 5000)),
+              ]);
+              return { address: h.address, name };
+            })
+          );
+          if (!mounted) return;
+
+          const updated = { ...ensRef.current };
+          let changed = false;
+          for (const r of results) {
+            if (r.status === "fulfilled" && r.value.name) {
+              updated[r.value.address.toLowerCase()] = r.value.name;
+              changed = true;
+            }
+          }
+          if (changed) {
+            ensRef.current = updated;
+            setEnsMap(updated);
+            try { localStorage.setItem("nakamigos_ens_cache", JSON.stringify(updated)); } catch {}
+          }
+        }
+      } catch { /* best-effort */ }
+    }
+
+    function applyCache() {
+      // Force a re-render so cached ENS names are picked up
+      setEnsMap({ ...ensRef.current });
+    }
+
+    resolveEns();
+    return () => { mounted = false; };
+  }, [holders]);
+
+  function getEns(h) {
+    if (h.ens) return h.ens;
+    const v = ensMap[h.address?.toLowerCase()];
+    return typeof v === "string" ? v : v?.name || null;
+  }
+
   return (
     <section className="whales-section">
       <div className="whales-grid">
@@ -106,9 +180,9 @@ export default function Whales() {
                           rel="noopener noreferrer"
                           style={{ fontFamily: "var(--display)", fontSize: 13, fontWeight: 600, color: "var(--text)", textDecoration: "none" }}
                         >
-                          {h.ens || shortenAddress(h.address)}
+                          {getEns(h) || shortenAddress(h.address)}
                         </a>
-                        {h.ens && (
+                        {getEns(h) && (
                           <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 2 }}>
                             {shortenAddress(h.address)}
                           </div>

@@ -660,7 +660,7 @@ function AppInner() {
       <footer className="footer-full pixel-border-top">
         <div className="footer-inner">
           <div className="footer-brand">
-            <div className="header-logo-icon" style={{ width: 28, height: 28, fontSize: 11 }}>N</div>
+            <img src="/splash/skeleton.png" alt="N" className="header-logo-icon" style={{ width: 28, height: 28, objectFit: "cover", imageRendering: "pixelated" }} />
             <div>
               <div style={{ fontFamily: "var(--pixel)", fontSize: 9, color: "var(--naka-blue)", letterSpacing: "0.04em" }}>NAKAMIGOS</div>
               <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 2 }}>The Gallery</div>
