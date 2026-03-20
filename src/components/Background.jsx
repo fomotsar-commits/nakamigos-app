@@ -72,7 +72,7 @@ const BG_ART = [
   // Row 4 (top: 58vh to 75vh) — stagger right
   { src: "/splash/GVsANPZW4AAv1XY.jpg", pos: { left: "5vw", top: "60vh" }, w: "clamp(200px, 22vw, 360px)", rot: 2, drift: { x: 3, y: -4 }, dur: 29 },     // medium
   { src: "/splash/angel.png", pos: { left: "30vw", top: "62vh" }, w: "clamp(280px, 30vw, 480px)", rot: -3, drift: { x: -4, y: -3 }, dur: 26 },              // big
-  { src: "/splash/sartoshi3d.png", pos: { left: "60vw", top: "58vh" }, w: "clamp(300px, 32vw, 520px)", rot: -4, drift: { x: -5, y: 3 }, dur: 34 },          // HUGE
+  { src: "/splash/sartoshi3d.png", pos: { left: "75vw", top: "50vh" }, w: "clamp(260px, 28vw, 440px)", rot: -4, drift: { x: -5, y: 3 }, dur: 34 },          // big, moved right
   { src: "/splash/frogking.png", pos: { left: "2vw", top: "78vh" }, w: "clamp(220px, 24vw, 380px)", rot: -3, drift: { x: -3, y: 4 }, dur: 29 },             // medium
 
   // Row 5 (top: 78vh+) — stagger left
@@ -80,10 +80,10 @@ const BG_ART = [
   { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "58vw", top: "82vh" }, w: "clamp(240px, 26vw, 420px)", rot: 2, drift: { x: 3, y: -5 }, dur: 31 },     // medium-big
   { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { left: "82vw", top: "78vh" }, w: "clamp(220px, 24vw, 400px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },   // medium
 
-  // Extras tucked into remaining gaps
-  { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "15vw", top: "35vh" }, w: "clamp(200px, 22vw, 360px)", rot: -2, drift: { x: -3, y: 4 }, dur: 28 },    // medium gap fill
-  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { left: "65vw", top: "72vh" }, w: "clamp(240px, 26vw, 420px)", rot: 4, drift: { x: -6, y: 3 }, dur: 35 },     // medium-big gap fill
-  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", pos: { left: "45vw", top: "75vh" }, w: "clamp(200px, 22vw, 360px)", rot: -2, drift: { x: 4, y: -5 }, dur: 27 },    // medium gap fill
+  // Extras filling the empty right-center zone
+  { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "55vw", top: "30vh" }, w: "clamp(240px, 26vw, 420px)", rot: -2, drift: { x: -3, y: 4 }, dur: 28 },    // right-center upper
+  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", pos: { left: "40vw", top: "55vh" }, w: "clamp(220px, 24vw, 380px)", rot: -2, drift: { x: 4, y: -5 }, dur: 27 },    // center
+  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { left: "72vw", top: "68vh" }, w: "clamp(240px, 26vw, 420px)", rot: 4, drift: { x: -6, y: 3 }, dur: 35 },     // right-lower
 ];
 
 function GhostArt({ art, opacity }) {
