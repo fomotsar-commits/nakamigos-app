@@ -4,15 +4,15 @@ import { motion, AnimatePresence } from "framer-motion";
 // ═══ Art pieces config — SPLASH ONLY (10 unique images, no overlap with background) ═══
 const ART_PIECES = [
   { src: "/splash/watercolor.png", size: 420, pixel: false },
-  { src: "/splash/HBbsuPEacAAX0VA.jpg", size: 280, pixel: false },
-  { src: "/splash/G24BZRrakAA1M_9.jpg", size: 340, pixel: false },
-  { src: "/splash/frogking.png", size: 280, pixel: true },
-  { src: "/splash/skeleton.png", size: 180, pixel: true },
-  { src: "/splash/G--r5iuXIAEPwLt.jpg", size: 340, pixel: false },
-  { src: "/splash/G-FPcYdXMAAKsWR.jpg", size: 300, pixel: false },
-  { src: "/splash/G8jE1EcWMAAvHTy.jpg", size: 300, pixel: false },
-  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", size: 240, pixel: false },
-  { src: "/splash/HC6HNXsW4AA-UwM.jpg", size: 320, pixel: false },
+  { src: "/splash/HBbsuPEacAAX0VA.jpg", size: 400, pixel: false },
+  { src: "/splash/G24BZRrakAA1M_9.jpg", size: 380, pixel: false },
+  { src: "/splash/frogking.png", size: 320, pixel: true },
+  { src: "/splash/skeleton.png", size: 220, pixel: true },
+  { src: "/splash/G--r5iuXIAEPwLt.jpg", size: 380, pixel: false },
+  { src: "/splash/G-FPcYdXMAAKsWR.jpg", size: 420, pixel: false },
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", size: 360, pixel: false },
+  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", size: 340, pixel: false },
+  { src: "/splash/HC6HNXsW4AA-UwM.jpg", size: 420, pixel: false },
 ];
 
 // ═══ Nakamigo face formation positions (normalized 0-1) ═══
@@ -934,7 +934,7 @@ export default function SplashScreen({ onComplete }) {
                 width: "100%", height: "auto", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
-                filter: `${piece.pixel ? "saturate(1.4) contrast(1.1)" : "saturate(1.2) contrast(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
+                filter: `${piece.pixel ? "saturate(1.8) contrast(1.2) brightness(1.1)" : "saturate(1.6) contrast(1.15) brightness(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
               }} />
 
               {/* Holographic shimmer overlay */}
