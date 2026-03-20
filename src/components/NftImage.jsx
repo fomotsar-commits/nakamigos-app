@@ -1,38 +1,21 @@
 import { useState, useEffect, memo } from "react";
 import { CONTRACT } from "../constants";
 
-// Alchemy NFT CDN fallback — works for any token if we know the contract
+// Alchemy NFT image CDN — direct URL, no API call needed
 const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
-const alchemyFallback = (tokenId) =>
+const alchemyCdnUrl = (tokenId) =>
+  `https://nft-cdn.alchemy.com/eth-mainnet/${CONTRACT}/${tokenId}`;
+
+// Alchemy metadata API fallback — fetch image URL from metadata
+const alchemyMetadata = (tokenId) =>
   `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}/getNFTMetadata?contractAddress=${CONTRACT}&tokenId=${tokenId}&refreshCache=false`;
 
-// Cache failed image URLs with TTL to avoid repeated network requests
-// Entries expire after 5 minutes so CDN recovery is picked up
-const failedUrls = new Map();
-const FAIL_TTL = 5 * 60 * 1000;
-const MAX_FAIL_CACHE = 500;
-
-function isUrlFailed(url) {
-  if (!failedUrls.has(url)) return false;
-  if (Date.now() - failedUrls.get(url) > FAIL_TTL) {
-    failedUrls.delete(url);
-    return false;
-  }
-  return true;
-}
-
-function markUrlFailed(url) {
-  if (failedUrls.size >= MAX_FAIL_CACHE) {
-    // Evict oldest entry
-    const oldest = failedUrls.keys().next().value;
-    failedUrls.delete(oldest);
-  }
-  failedUrls.set(url, Date.now());
-}
+// Cache: maps tokenId -> resolved image URL (survives across renders)
+const resolvedUrls = new Map();
 
 export default memo(function NftImage({ nft, style, className, large }) {
   const [failCount, setFailCount] = useState(0);
-  const [dynamicSrc, setDynamicSrc] = useState(null);
+  const [dynamicSrc, setDynamicSrc] = useState(() => resolvedUrls.get(nft.id) || null);
 
   const primarySrc = large
     ? (nft.imageLarge || nft.image)
@@ -42,32 +25,43 @@ export default memo(function NftImage({ nft, style, className, large }) {
 
   useEffect(() => {
     setFailCount(0);
-    setDynamicSrc(null);
+    setDynamicSrc(resolvedUrls.get(nft.id) || null);
   }, [nft.id, primarySrc]);
 
   const handleError = async () => {
-    if (failCount === 0 && nft.id && !isUrlFailed(primarySrc)) {
-      // First failure: try fetching image URL from Alchemy directly
+    if (failCount === 0 && nft.id) {
+      // First failure: try Alchemy CDN direct URL
       setFailCount(1);
-      markUrlFailed(primarySrc);
+      const cdnUrl = alchemyCdnUrl(nft.id);
+      setDynamicSrc(cdnUrl);
+      resolvedUrls.set(nft.id, cdnUrl);
+      return;
+    }
+
+    if (failCount === 1 && nft.id) {
+      // Second failure: try fetching URL from Alchemy metadata API
+      setFailCount(2);
       try {
-        const res = await fetch(alchemyFallback(nft.id));
+        const res = await fetch(alchemyMetadata(nft.id));
         if (res.ok) {
           const data = await res.json();
           const url = data.image?.cachedUrl || data.image?.pngUrl || data.image?.originalUrl;
           if (url) {
             setDynamicSrc(url);
+            resolvedUrls.set(nft.id, url);
             return;
           }
         }
       } catch { /* fall through to placeholder */ }
-      setFailCount(2);
-    } else {
-      setFailCount(2);
+      setFailCount(3);
+      return;
     }
+
+    // All fallbacks exhausted
+    setFailCount(3);
   };
 
-  if (failCount >= 2 || !src) {
+  if (failCount >= 3 || !src) {
     return (
       <div className="nft-placeholder" style={style}>
         <div style={{ textAlign: "center" }}>
