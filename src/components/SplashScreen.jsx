@@ -608,20 +608,33 @@ export default function SplashScreen({ onComplete }) {
   }, []);
 
   useEffect(() => {
+    const start = Date.now();
+    const TOTAL_DURATION = 4000; // 4 seconds total splash
     const iv = setInterval(() => {
-      setProgress((p) => {
-        if (p >= 100) { clearInterval(iv); return 100; }
-        return Math.min(p + (p < 40 ? 0.8 : p < 75 ? 1.2 : 0.5), 100);
-      });
-    }, 45);
+      const elapsed = Date.now() - start;
+      const pct = Math.min((elapsed / TOTAL_DURATION) * 100, 100);
+      setProgress(pct);
+      if (pct >= 100) clearInterval(iv);
+    }, 30);
     return () => clearInterval(iv);
   }, []);
 
   useEffect(() => {
     if (progress >= 100 && phase === "loading") {
-      setTimeout(() => setPhase("ready"), 600);
+      setTimeout(() => setPhase("ready"), 400);
     }
   }, [progress, phase]);
+
+  // Safety timeout — force ready after 8 seconds no matter what
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      if (phase === "loading") {
+        setProgress(100);
+        setPhase("ready");
+      }
+    }, 8000);
+    return () => clearTimeout(timeout);
+  }, [phase]);
 
   const [exitPhase, setExitPhase] = useState("none"); // none | glitch | cover | flash | collapse
   const [clickPos, setClickPos] = useState({ x: "50%", y: "50%" });
