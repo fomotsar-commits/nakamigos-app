@@ -3,10 +3,11 @@ import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import OfferPanel from "./OfferPanel";
 import MakeOfferModal from "./MakeOfferModal";
+import ErrorBoundary from "./ErrorBoundary";
 import { CONTRACT, OPENSEA_ITEM, ETHERSCAN_TOKEN } from "../constants";
 import { copyToClipboard, fulfillSeaportOrder, fetchTokenSalesHistory } from "../api";
 
-const ComparableSales = lazy(() => import("./ComparableSales"));
+const ComparableSales = lazy(() => import("./ComparableSales").catch(() => ({ default: () => null })));
 
 function FairValueBadge({ nft, floorPrice }) {
   if (!nft?.rank || !floorPrice || floorPrice <= 0) return null;
@@ -298,9 +299,11 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
 
           {/* Comparable Sales */}
           {allTokens && allTokens.length > 0 && (
-            <Suspense fallback={null}>
-              <ComparableSales nft={nft} allTokens={allTokens} />
-            </Suspense>
+            <ErrorBoundary title="">
+              <Suspense fallback={null}>
+                <ComparableSales nft={nft} allTokens={allTokens} />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {/* Traits */}

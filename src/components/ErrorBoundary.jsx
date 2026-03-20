@@ -1,5 +1,16 @@
 import React from "react";
 
+// Detects chunk load failures from code splitting after deployments
+function isChunkLoadError(error) {
+  const msg = error?.message || "";
+  return (
+    msg.includes("Failed to fetch dynamically imported module") ||
+    msg.includes("Loading chunk") ||
+    msg.includes("Loading CSS chunk") ||
+    msg.includes("Importing a module script failed")
+  );
+}
+
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -12,10 +23,25 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error("ErrorBoundary caught:", error, errorInfo);
+
+    // Auto-reload once on chunk load failures (stale deployment cache)
+    if (isChunkLoadError(error)) {
+      const reloadKey = "nakamigos_chunk_reload";
+      const lastReload = sessionStorage.getItem(reloadKey);
+      const now = Date.now();
+      // Only auto-reload once per 30 seconds to prevent reload loops
+      if (!lastReload || now - parseInt(lastReload, 10) > 30000) {
+        sessionStorage.setItem(reloadKey, String(now));
+        window.location.reload();
+        return;
+      }
+    }
   }
 
   render() {
     if (this.state.hasError) {
+      const isChunk = isChunkLoadError(this.state.error);
+
       return (
         <div
           role="alert"
@@ -61,12 +87,18 @@ export default class ErrorBoundary extends React.Component {
               marginBottom: 20,
             }}
           >
-            {this.state.error?.message || "An unexpected error occurred. Please try again."}
+            {isChunk
+              ? "A new version of the app is available. Please reload to get the latest version."
+              : this.state.error?.message || "An unexpected error occurred. Please try again."}
           </p>
           <button
             onClick={() => {
-              this.setState({ hasError: false, error: null });
-              if (this.props.onReset) this.props.onReset();
+              if (isChunk) {
+                window.location.reload();
+              } else {
+                this.setState({ hasError: false, error: null });
+                if (this.props.onReset) this.props.onReset();
+              }
             }}
             style={{
               fontFamily: "var(--display, system-ui)",
@@ -81,7 +113,7 @@ export default class ErrorBoundary extends React.Component {
               letterSpacing: "0.04em",
             }}
           >
-            Try Again
+            {isChunk ? "Reload Page" : "Try Again"}
           </button>
         </div>
       );
