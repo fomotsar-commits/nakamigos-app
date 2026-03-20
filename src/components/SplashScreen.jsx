@@ -900,13 +900,13 @@ export default function SplashScreen({ onComplete }) {
                 <div key={ti} style={{
                   position: "absolute",
                   left: t.x - piece.size / 2, top: t.y - piece.size / 2,
-                  width: piece.size, height: piece.size, zIndex: 1,
+                  width: piece.size, zIndex: 1,
                   pointerEvents: "none",
                   transform: `rotate(${t.rot}deg) scale(${0.95 + age * 0.05})`,
                   opacity, filter: "blur(3px) saturate(0.5)",
                 }}>
                   <img src={piece.src} alt="" style={{
-                    width: "100%", height: "100%", objectFit: "contain", borderRadius: 12,
+                    width: "100%", height: "auto", objectFit: "contain", borderRadius: 12,
                     imageRendering: piece.pixel ? "pixelated" : "auto",
                   }} />
                 </div>
@@ -917,7 +917,7 @@ export default function SplashScreen({ onComplete }) {
             <div style={{
               position: "absolute",
               left: pos.x - piece.size / 2, top: pos.y - piece.size / 2,
-              width: piece.size, height: piece.size,
+              width: piece.size,
               zIndex: piece.pixel ? 3 : 2,
               pointerEvents: "none",
               transform: `rotate(${pos.rot}deg) scale(${pos.breath}) perspective(600px) rotateX(${pos.tiltX}deg) rotateY(${pos.tiltY}deg)`,
@@ -942,7 +942,7 @@ export default function SplashScreen({ onComplete }) {
 
               {/* The artwork */}
               <img src={piece.src} alt="" style={{
-                width: "100%", height: "100%", objectFit: "contain", display: "block",
+                width: "100%", height: "auto", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
                 filter: `${piece.pixel ? "saturate(1.4) contrast(1.1)" : "saturate(1.2) contrast(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
