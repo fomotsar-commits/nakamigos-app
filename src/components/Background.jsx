@@ -50,40 +50,41 @@ function getColors() {
 }
 
 // ═══ Ghost art — barely visible, deeply atmospheric ═══
-// ═══ BACKGROUND ART — 20 images, staggered grid, varied sizes (huge/big/medium) ═══
-// Checkerboard offset: odd rows shifted right by ~12vw to stagger
+// ═══ BACKGROUND ART — 14 images, strict non-overlapping placement ═══
+// Viewport divided into 7 rows x 2 columns (left half / right half)
+// Each image occupies its own slot with generous spacing
 const BG_ART = [
-  // Row 1 (top: -5vh to 15vh) — stagger left
-  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-4vw", top: "-5vh" }, w: "clamp(300px, 34vw, 550px)", rot: -3, drift: { x: 4, y: 3 }, dur: 30 },     // HUGE
-  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { left: "32vw", top: "0vh" }, w: "clamp(220px, 24vw, 400px)", rot: 2, drift: { x: -3, y: 4 }, dur: 34 },      // medium
-  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { left: "68vw", top: "-3vh" }, w: "clamp(280px, 30vw, 500px)", rot: 3, drift: { x: -4, y: 5 }, dur: 28 },     // big
+  // === LEFT HALF (0-45vw) ===
+  // Slot L1: top-left
+  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-5vw", top: "-5vh" }, w: "clamp(250px, 28vw, 420px)", rot: -3, drift: { x: 4, y: 3 }, dur: 30 },
+  // Slot L2: left, 25vh
+  { src: "/splash/skeleton.png", pos: { left: "3vw", top: "22vh" }, w: "clamp(180px, 20vw, 320px)", rot: -2, drift: { x: 3, y: -3 }, dur: 26 },
+  // Slot L3: left, 45vh
+  { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-3vw", top: "42vh" }, w: "clamp(240px, 26vw, 400px)", rot: -4, drift: { x: 6, y: -4 }, dur: 36 },
+  // Slot L4: left, 63vh
+  { src: "/splash/angel.png", pos: { left: "5vw", top: "63vh" }, w: "clamp(220px, 24vw, 380px)", rot: -3, drift: { x: -4, y: -3 }, dur: 26 },
+  // Slot L5: left, 82vh
+  { src: "/splash/frogking.png", pos: { left: "-2vw", top: "82vh" }, w: "clamp(200px, 22vw, 360px)", rot: 3, drift: { x: -3, y: 4 }, dur: 29 },
+  // Slot L6: center-left, 35vh
+  { src: "/splash/ninja.png", pos: { left: "25vw", top: "35vh" }, w: "clamp(180px, 20vw, 320px)", rot: 3, drift: { x: -3, y: 5 }, dur: 24 },
+  // Slot L7: center-left, 75vh
+  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "22vw", top: "78vh" }, w: "clamp(240px, 26vw, 420px)", rot: 3, drift: { x: 5, y: -5 }, dur: 30 },
 
-  // Row 2 (top: 18vh to 35vh) — stagger right
-  { src: "/splash/skeleton.png", pos: { left: "8vw", top: "19vh" }, w: "clamp(200px, 22vw, 360px)", rot: -2, drift: { x: 3, y: -3 }, dur: 26 },             // medium
-  { src: "/splash/watercolor.png", pos: { left: "38vw", top: "20vh" }, w: "clamp(300px, 32vw, 520px)", rot: 4, drift: { x: 5, y: -3 }, dur: 32 },           // HUGE
-  { src: "/splash/G-FPcYdXMAAKsWR.jpg", pos: { left: "75vw", top: "22vh" }, w: "clamp(220px, 24vw, 400px)", rot: -3, drift: { x: -4, y: 4 }, dur: 27 },    // medium
-
-  // Row 3 (top: 38vh to 55vh) — stagger left
-  { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-3vw", top: "40vh" }, w: "clamp(280px, 30vw, 480px)", rot: -4, drift: { x: 6, y: -4 }, dur: 36 },    // big
-  { src: "/splash/ninja.png", pos: { left: "28vw", top: "42vh" }, w: "clamp(200px, 22vw, 360px)", rot: 3, drift: { x: -3, y: 5 }, dur: 24 },                // medium
-  { src: "/splash/G--r5iuXIAEPwLt.jpg", pos: { left: "52vw", top: "39vh" }, w: "clamp(260px, 28vw, 440px)", rot: -2, drift: { x: 4, y: -3 }, dur: 25 },    // big
-  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { left: "78vw", top: "43vh" }, w: "clamp(220px, 24vw, 380px)", rot: 4, drift: { x: -5, y: 4 }, dur: 32 },     // medium
-
-  // Row 4 (top: 58vh to 75vh) — stagger right
-  { src: "/splash/GVsANPZW4AAv1XY.jpg", pos: { left: "5vw", top: "60vh" }, w: "clamp(200px, 22vw, 360px)", rot: 2, drift: { x: 3, y: -4 }, dur: 29 },     // medium
-  { src: "/splash/angel.png", pos: { left: "30vw", top: "62vh" }, w: "clamp(280px, 30vw, 480px)", rot: -3, drift: { x: -4, y: -3 }, dur: 26 },              // big
-  { src: "/splash/sartoshi3d.png", pos: { left: "75vw", top: "50vh" }, w: "clamp(260px, 28vw, 440px)", rot: -4, drift: { x: -5, y: 3 }, dur: 34 },          // big, moved right
-  { src: "/splash/frogking.png", pos: { left: "2vw", top: "78vh" }, w: "clamp(220px, 24vw, 380px)", rot: -3, drift: { x: -3, y: 4 }, dur: 29 },             // medium
-
-  // Row 5 (top: 78vh+) — stagger left
-  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "25vw", top: "80vh" }, w: "clamp(280px, 30vw, 480px)", rot: 3, drift: { x: 5, y: -5 }, dur: 30 },     // big
-  { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "58vw", top: "82vh" }, w: "clamp(240px, 26vw, 420px)", rot: 2, drift: { x: 3, y: -5 }, dur: 31 },     // medium-big
-  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { left: "55vw", top: "88vh" }, w: "clamp(260px, 28vw, 440px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },   // center-right bottom
-
-  // Extras filling the empty right-center zone
-  { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "55vw", top: "30vh" }, w: "clamp(240px, 26vw, 420px)", rot: -2, drift: { x: -3, y: 4 }, dur: 28 },    // right-center upper
-  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", pos: { left: "40vw", top: "55vh" }, w: "clamp(220px, 24vw, 380px)", rot: -2, drift: { x: 4, y: -5 }, dur: 27 },    // center
-  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { left: "72vw", top: "68vh" }, w: "clamp(240px, 26vw, 420px)", rot: 4, drift: { x: -6, y: 3 }, dur: 35 },     // right-lower
+  // === RIGHT HALF (50-100vw) ===
+  // Slot R1: top-right
+  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { left: "72vw", top: "-3vh" }, w: "clamp(250px, 28vw, 420px)", rot: 3, drift: { x: -4, y: 5 }, dur: 28 },
+  // Slot R2: right, 22vh
+  { src: "/splash/G-FPcYdXMAAKsWR.jpg", pos: { left: "55vw", top: "20vh" }, w: "clamp(220px, 24vw, 380px)", rot: -3, drift: { x: -4, y: 4 }, dur: 27 },
+  // Slot R3: right, 40vh
+  { src: "/splash/sartoshi3d.png", pos: { left: "75vw", top: "38vh" }, w: "clamp(230px, 25vw, 400px)", rot: -4, drift: { x: -5, y: 3 }, dur: 34 },
+  // Slot R4: center-right, 55vh
+  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { left: "52vw", top: "55vh" }, w: "clamp(240px, 26vw, 400px)", rot: 4, drift: { x: -5, y: 4 }, dur: 32 },
+  // Slot R5: right, 65vh
+  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { left: "78vw", top: "65vh" }, w: "clamp(200px, 22vw, 360px)", rot: 2, drift: { x: -3, y: 4 }, dur: 34 },
+  // Slot R6: center-right, 80vh
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { left: "55vw", top: "82vh" }, w: "clamp(230px, 25vw, 400px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },
+  // Slot R7: far right, 85vh
+  { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "80vw", top: "85vh" }, w: "clamp(200px, 22vw, 360px)", rot: 2, drift: { x: 3, y: -5 }, dur: 31 },
 ];
 
 function GhostArt({ art, opacity }) {
