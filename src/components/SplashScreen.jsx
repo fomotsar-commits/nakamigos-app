@@ -1104,13 +1104,19 @@ export default function SplashScreen({ onComplete }) {
                 width: "100%", height: "auto", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
-                filter: `${piece.pixel ? "saturate(1.8) contrast(1.2) brightness(1.25)" : "saturate(1.6) contrast(1.15) brightness(1.2)"} hue-rotate(${velocityChroma * 15}deg)`,
+                filter: `${piece.pixel ? "saturate(1.6) contrast(1.3) brightness(1.2)" : "saturate(1.4) contrast(1.25) brightness(1.15)"} hue-rotate(${velocityChroma * 12}deg)`,
               }} />
 
-              {/* Holographic shimmer overlay — luxury prismatic */}
+              {/* Metallic finish overlay — brushed chrome + prismatic */}
               <div style={{
                 position: "absolute", inset: 0, borderRadius: 12, zIndex: 3,
-                background: `linear-gradient(${holoAngle}deg, transparent 25%, rgba(200,170,100,0.1) 35%, rgba(255,80,160,0.08) 42%, rgba(100,220,255,0.12) 50%, rgba(160,100,255,0.08) 58%, rgba(200,170,100,0.1) 65%, transparent 75%)`,
+                background: `linear-gradient(${holoAngle}deg, transparent 20%, rgba(255,255,255,0.08) 30%, rgba(200,190,170,0.15) 40%, rgba(255,255,255,0.2) 50%, rgba(200,190,170,0.15) 60%, rgba(255,255,255,0.08) 70%, transparent 80%)`,
+                mixBlendMode: "overlay", pointerEvents: "none",
+              }} />
+              {/* Prismatic color shift on top of metallic */}
+              <div style={{
+                position: "absolute", inset: 0, borderRadius: 12, zIndex: 3,
+                background: `linear-gradient(${(holoAngle + 90) % 360}deg, transparent 30%, rgba(200,170,100,0.06) 40%, rgba(180,100,255,0.05) 50%, rgba(100,200,255,0.06) 60%, transparent 70%)`,
                 mixBlendMode: "color-dodge", pointerEvents: "none",
               }} />
 
