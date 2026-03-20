@@ -1164,24 +1164,35 @@ export default function SplashScreen({ onComplete }) {
         );
       })}
 
-      {/* ═══ COLLISION SPARKS ═══ */}
+      {/* ═══ GOLDEN EMBER BURST ═══ */}
       <div style={{ position: "absolute", inset: 0, zIndex: 5, pointerEvents: "none" }}>
-        {sparks.map((s) => (
-          <div key={s.id} style={{
-            position: "absolute", left: s.x - s.size / 2, top: s.y - s.size / 2,
-            width: s.size, height: s.size,
-            background: `rgba(0,255,255,${s.life})`,
-            boxShadow: `0 0 ${s.size * 3}px rgba(0,255,255,${s.life * 0.8}), 0 0 ${s.size * 6}px rgba(0,255,255,${s.life * 0.4})`,
-            borderRadius: "50%", imageRendering: "pixelated",
-          }} />
-        ))}
+        {sparks.map((s) => {
+          // Warm gold/orange/amber palette based on spark id
+          const emberColors = [
+            [255, 180, 50],  // gold
+            [255, 140, 30],  // amber
+            [255, 100, 20],  // orange
+            [255, 200, 80],  // champagne
+            [230, 160, 60],  // dark gold
+          ];
+          const c = emberColors[s.id % emberColors.length];
+          return (
+            <div key={s.id} style={{
+              position: "absolute", left: s.x - s.size / 2, top: s.y - s.size / 2,
+              width: s.size, height: s.size,
+              background: `rgba(${c[0]},${c[1]},${c[2]},${s.life})`,
+              boxShadow: `0 0 ${s.size * 3}px rgba(${c[0]},${c[1]},${c[2]},${s.life * 0.7}), 0 0 ${s.size * 6}px rgba(${c[0]},${c[1]},${c[2]},${s.life * 0.3})`,
+              borderRadius: "50%",
+            }} />
+          );
+        })}
       </div>
 
       {/* ═══ IMPACT FLASH ═══ */}
       {impactFlash > 0.01 && (
         <div style={{
           position: "absolute", inset: 0, zIndex: 12, pointerEvents: "none",
-          background: `rgba(200,255,255,${impactFlash})`,
+          background: `rgba(255,220,150,${impactFlash * 0.6})`,
           mixBlendMode: "overlay",
         }} />
       )}
