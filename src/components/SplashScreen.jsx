@@ -398,6 +398,109 @@ function PixelDust({ count = 50 }) {
   );
 }
 
+// ═══ Particle Canvas — luxury golden energy motes ═══
+function ParticleCanvas() {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+
+    function resize() {
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      ctx.scale(dpr, dpr);
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const w = () => window.innerWidth;
+    const h = () => window.innerHeight;
+
+    // Luxury color palette for particles
+    const COLORS = [
+      [200, 170, 100],  // gold
+      [230, 200, 130],  // champagne
+      [180, 100, 255],  // amethyst
+      [111, 168, 220],  // sapphire
+      [220, 100, 160],  // rose
+      [255, 220, 180],  // warm white
+      [160, 130, 100],  // bronze
+    ];
+
+    const particles = Array.from({ length: 120 }, () => ({
+      x: Math.random() * w(),
+      y: Math.random() * h(),
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: -0.2 - Math.random() * 0.5,
+      size: 1 + Math.random() * 2.5,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      alpha: 0.2 + Math.random() * 0.6,
+      life: Math.random(),
+      lifeSpeed: 0.002 + Math.random() * 0.004,
+      twinkle: Math.random() * Math.PI * 2,
+      twinkleSpeed: 0.02 + Math.random() * 0.04,
+    }));
+
+    let raf;
+    function draw() {
+      ctx.clearRect(0, 0, w(), h());
+
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life += p.lifeSpeed;
+        p.twinkle += p.twinkleSpeed;
+
+        if (p.y < -10 || p.life > 1) {
+          p.x = Math.random() * w();
+          p.y = h() + 10;
+          p.life = 0;
+        }
+
+        const fade = Math.sin(p.life * Math.PI);
+        const twinkle = 0.5 + 0.5 * Math.sin(p.twinkle);
+        const a = p.alpha * fade * twinkle;
+        if (a < 0.02) continue;
+
+        const [r, g, b] = p.color;
+
+        // Glow
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a * 0.15})`;
+        ctx.fill();
+
+        // Core
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a})`;
+        ctx.fill();
+      }
+
+      raf = requestAnimationFrame(draw);
+    }
+    raf = requestAnimationFrame(draw);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none",
+        width: "100%", height: "100%",
+      }}
+    />
+  );
+}
+
 // ═══ Bokeh background orbs ═══
 function BokehOrbs({ count = 12 }) {
   const orbs = useRef(
@@ -843,21 +946,80 @@ export default function SplashScreen({ onComplete }) {
           90%  { filter: invert(0.1) brightness(2) saturate(2); transform: translate(4px, -2px) skewX(-1deg) scale(1.01); }
           100% { filter: brightness(2) saturate(0.5); transform: scale(1.03); }
         }
+        @keyframes splashAurora1 {
+          0%, 100% { transform: translateX(0) translateY(0) scale(1); opacity: 0.6; }
+          33% { transform: translateX(5%) translateY(-3%) scale(1.1); opacity: 1; }
+          66% { transform: translateX(-3%) translateY(2%) scale(0.95); opacity: 0.7; }
+        }
+        @keyframes splashAurora2 {
+          0%, 100% { transform: translateX(0) translateY(0) scale(1); opacity: 0.5; }
+          50% { transform: translateX(-4%) translateY(-2%) scale(1.08); opacity: 0.9; }
+        }
+        @keyframes splashAurora3 {
+          0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.4; }
+          50% { transform: scale(1.15) rotate(3deg); opacity: 0.8; }
+        }
+        @keyframes splashTypewriter {
+          from { width: 0; }
+          to { width: 100%; }
+        }
+        @keyframes splashCursorBlink {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0; }
+        }
+        @keyframes splashParticleFloat {
+          0% { transform: translateY(0) translateX(0); opacity: 0; }
+          20% { opacity: 0.8; }
+          80% { opacity: 0.6; }
+          100% { transform: translateY(-60px) translateX(20px); opacity: 0; }
+        }
       `}</style>
 
-      {/* Deep black gallery void */}
+      {/* Deep luxury gallery void with aurora hints */}
       <div style={{
         position: "absolute", inset: 0, zIndex: 0,
-        background: "linear-gradient(160deg, #050008 0%, #0a0015 30%, #000a12 60%, #060010 100%)",
+        background: "linear-gradient(160deg, #030006 0%, #08001a 25%, #000812 50%, #0a0018 75%, #050008 100%)",
       }} />
+      {/* Flowing aurora color waves */}
+      <div style={{
+        position: "absolute", inset: 0, zIndex: 0, pointerEvents: "none", overflow: "hidden",
+      }}>
+        <div style={{
+          position: "absolute", top: "-20%", left: "-10%", width: "120%", height: "60%",
+          background: "radial-gradient(ellipse at 30% 50%, rgba(200,170,100,0.06) 0%, transparent 50%), radial-gradient(ellipse at 70% 30%, rgba(100,60,200,0.05) 0%, transparent 45%)",
+          filter: "blur(80px)",
+          animation: "splashAurora1 20s ease-in-out infinite",
+        }} />
+        <div style={{
+          position: "absolute", bottom: "-15%", right: "-10%", width: "100%", height: "50%",
+          background: "radial-gradient(ellipse at 60% 60%, rgba(111,168,220,0.05) 0%, transparent 50%), radial-gradient(ellipse at 30% 70%, rgba(220,80,160,0.04) 0%, transparent 45%)",
+          filter: "blur(80px)",
+          animation: "splashAurora2 25s ease-in-out infinite",
+        }} />
+        <div style={{
+          position: "absolute", top: "30%", left: "20%", width: "60%", height: "40%",
+          background: "radial-gradient(ellipse at 50% 50%, rgba(200,170,100,0.04) 0%, transparent 60%)",
+          filter: "blur(100px)",
+          animation: "splashAurora3 30s ease-in-out infinite",
+        }} />
+      </div>
 
       {/* ═══ BOKEH BACKGROUND ═══ */}
       <BokehOrbs count={14} />
 
-      {/* ═══ CURSOR SPOTLIGHT ═══ */}
+      {/* ═══ PARTICLE SYSTEM — golden energy motes ═══ */}
+      <ParticleCanvas />
+
+      {/* ═══ CURSOR SPOTLIGHT — warm luxury glow ═══ */}
       <div style={{
         position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none",
-        background: `radial-gradient(circle 350px at ${mousePos.x}px ${mousePos.y}px, rgba(0,255,255,0.06), transparent 70%)`,
+        background: `radial-gradient(circle 500px at ${mousePos.x}px ${mousePos.y}px, rgba(200,170,100,0.12) 0%, rgba(180,100,255,0.06) 30%, rgba(111,168,220,0.04) 50%, transparent 70%)`,
+        transition: "background 0.15s ease-out",
+      }} />
+      {/* Inner bright spotlight */}
+      <div style={{
+        position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none",
+        background: `radial-gradient(circle 200px at ${mousePos.x}px ${mousePos.y}px, rgba(255,245,230,0.08) 0%, transparent 60%)`,
         transition: "background 0.1s ease-out",
       }} />
 
@@ -909,24 +1071,32 @@ export default function SplashScreen({ onComplete }) {
               width: piece.size,
               zIndex: piece.pixel ? 3 : 2,
               pointerEvents: "none",
-              transform: `rotate(${pos.rot}deg) scale(${pos.breath}) perspective(600px) rotateX(${pos.tiltX}deg) rotateY(${pos.tiltY}deg)`,
+              transform: `rotate(${pos.rot}deg) scale(${pos.breath}) perspective(800px) rotateX(${pos.tiltX * 1.3}deg) rotateY(${pos.tiltY * 1.3}deg) translateZ(${(i % 3) * 15}px)`,
               willChange: "transform, left, top",
               filter: `blur(${depthBlur}px)`,
               transition: "filter 0.3s ease-out",
             }}>
-              {/* Neon cyan glow aura */}
+              {/* Luxury multi-color glow aura */}
               <div style={{
-                position: "absolute", inset: -20, borderRadius: 16,
-                background: `radial-gradient(ellipse, rgba(0,255,255,${0.15 + glowIntensity * 0.25}), rgba(0,255,255,${0.05 + glowIntensity * 0.12}), transparent 70%)`,
-                filter: "blur(25px)", zIndex: 0,
+                position: "absolute", inset: -24, borderRadius: 18,
+                background: `radial-gradient(ellipse, rgba(200,170,100,${0.12 + glowIntensity * 0.2}), rgba(111,168,220,${0.08 + glowIntensity * 0.15}), rgba(180,100,255,${0.05 + glowIntensity * 0.1}), transparent 70%)`,
+                filter: "blur(30px)", zIndex: 0,
               }} />
 
-              {/* Neon cyan border */}
+              {/* Animated luxury border — gold/rose/sapphire gradient */}
               <div style={{
                 position: "absolute", inset: -3, borderRadius: 14,
-                border: `2px solid rgba(0,255,255,${0.3 + glowIntensity * 0.4})`,
-                boxShadow: `0 0 ${12 + glowIntensity * 20}px rgba(0,255,255,${0.3 + glowIntensity * 0.3}), inset 0 0 ${8 + glowIntensity * 12}px rgba(0,255,255,${0.1 + glowIntensity * 0.15})`,
+                background: `linear-gradient(${(holoAngle * 0.5) % 360}deg, rgba(200,170,100,${0.5 + glowIntensity * 0.4}), rgba(220,100,180,${0.4 + glowIntensity * 0.3}), rgba(100,160,255,${0.5 + glowIntensity * 0.4}), rgba(200,170,100,${0.5 + glowIntensity * 0.4}))`,
+                padding: 2,
                 zIndex: 2,
+              }}>
+                <div style={{ width: "100%", height: "100%", borderRadius: 12, background: "rgba(5,0,15,0.85)" }} />
+              </div>
+              {/* Outer glow */}
+              <div style={{
+                position: "absolute", inset: -3, borderRadius: 14,
+                boxShadow: `0 0 ${16 + glowIntensity * 25}px rgba(200,170,100,${0.2 + glowIntensity * 0.25}), 0 0 ${30 + glowIntensity * 40}px rgba(111,168,220,${0.1 + glowIntensity * 0.15}), 0 0 ${50 + glowIntensity * 60}px rgba(180,100,255,${0.05 + glowIntensity * 0.08})`,
+                zIndex: 0, pointerEvents: "none",
               }} />
 
               {/* The artwork */}
@@ -937,12 +1107,28 @@ export default function SplashScreen({ onComplete }) {
                 filter: `${piece.pixel ? "saturate(1.8) contrast(1.2) brightness(1.1)" : "saturate(1.6) contrast(1.15) brightness(1.05)"} hue-rotate(${velocityChroma * 20}deg)`,
               }} />
 
-              {/* Holographic shimmer overlay */}
+              {/* Holographic shimmer overlay — luxury prismatic */}
               <div style={{
                 position: "absolute", inset: 0, borderRadius: 12, zIndex: 3,
-                background: `linear-gradient(${holoAngle}deg, transparent 30%, rgba(255,0,100,0.08) 40%, rgba(0,255,200,0.1) 50%, rgba(100,100,255,0.08) 60%, transparent 70%)`,
+                background: `linear-gradient(${holoAngle}deg, transparent 25%, rgba(200,170,100,0.1) 35%, rgba(255,80,160,0.08) 42%, rgba(100,220,255,0.12) 50%, rgba(160,100,255,0.08) 58%, rgba(200,170,100,0.1) 65%, transparent 75%)`,
                 mixBlendMode: "color-dodge", pointerEvents: "none",
               }} />
+
+              {/* Glass floor reflection */}
+              <div style={{
+                position: "absolute", left: 0, right: 0, top: "100%",
+                height: "50%", zIndex: 0, pointerEvents: "none",
+                overflow: "hidden", borderRadius: "0 0 12px 12px",
+                transform: "scaleY(-1)",
+                maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, transparent 80%)",
+                WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, transparent 80%)",
+                filter: "blur(2px) brightness(0.5)",
+              }}>
+                <img src={piece.src} alt="" style={{
+                  width: "100%", height: "auto", objectFit: "contain", display: "block",
+                  borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
+                }} />
+              </div>
 
               {/* RGB glitch split on mouse proximity */}
               {pos.glitch > 0.05 && (
@@ -1062,7 +1248,7 @@ export default function SplashScreen({ onComplete }) {
         <div style={{ marginBottom: 8, overflow: "hidden", position: "relative" }}>
           <div style={{ display: "flex", justifyContent: "center", gap: 5, position: "relative" }}>
             {"NAKAMIGOS".split("").map((letter, i) => {
-              const colors = ["#ff2244", "#ff6600", "#ffdd00", "#00ff66", "#44ddff", "#4488ff", "#aa44ff", "#ff44ff", "#ff2244"];
+              const colors = ["#c8a850", "#e8c080", "#ff8fa0", "#c8a850", "#7eb8e0", "#a088d0", "#e0a0c0", "#c8a850", "#7eb8e0"];
               return (
                 <motion.span key={i}
                   initial={{ opacity: 0, y: 80, scale: 0.3, rotateX: 90 }}
@@ -1098,7 +1284,7 @@ export default function SplashScreen({ onComplete }) {
           transition={{ type: "spring", stiffness: 100, damping: 18, delay: 1.2 }}
           style={{
             fontFamily: "var(--pixel)", fontSize: "clamp(8px, 1.2vw, 12px)",
-            color: "#44ddff", textShadow: "0 0 20px rgba(68,221,255,0.5)",
+            color: "#c8a850", textShadow: "0 0 20px rgba(200,168,80,0.5), 0 0 40px rgba(200,168,80,0.2)",
             marginBottom: 48, imageRendering: "pixelated",
           }}
         >THE DIGITAL ART GALLERY</motion.div>
@@ -1118,7 +1304,7 @@ export default function SplashScreen({ onComplete }) {
             <motion.div
               style={{
                 width: `${progress}%`, height: "100%",
-                background: "linear-gradient(90deg, #ff2244, #ffdd00, #00ff66, #44ddff, #aa44ff, #ff44ff)",
+                background: "linear-gradient(90deg, #c8a850, #e8c080, #ff8fa0, #a088d0, #7eb8e0, #c8a850)",
                 backgroundSize: "200% 100%", transition: "width 0.12s steps(20)",
                 imageRendering: "pixelated",
               }}
