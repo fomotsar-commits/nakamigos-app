@@ -1148,31 +1148,6 @@ export default function SplashScreen({ onComplete }) {
                 </>
               )}
 
-              {/* Velocity chromatic aberration */}
-              {velocityChroma > 0.15 && (
-                <>
-                  <img src={piece.src} alt="" style={{
-                    position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "contain", borderRadius: 12,
-                    imageRendering: piece.pixel ? "pixelated" : "auto",
-                    zIndex: 3, mixBlendMode: "screen",
-                    opacity: velocityChroma * 0.3,
-                    transform: `translate(${velocityChroma * 4}px, 0)`,
-                    filter: "hue-rotate(-60deg) saturate(2)",
-                    pointerEvents: "none",
-                  }} />
-                  <img src={piece.src} alt="" style={{
-                    position: "absolute", inset: 0, width: "100%", height: "100%",
-                    objectFit: "contain", borderRadius: 12,
-                    imageRendering: piece.pixel ? "pixelated" : "auto",
-                    zIndex: 3, mixBlendMode: "screen",
-                    opacity: velocityChroma * 0.25,
-                    transform: `translate(${velocityChroma * -3}px, 0)`,
-                    filter: "hue-rotate(120deg) saturate(2)",
-                    pointerEvents: "none",
-                  }} />
-                </>
-              )}
 
               {/* Scan line for pixel art */}
               {piece.pixel && (
