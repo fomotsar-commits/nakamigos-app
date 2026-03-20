@@ -53,9 +53,9 @@ function getColors() {
 // ═══ BACKGROUND ART — uses all 20 images, scattered everywhere, varied sizes ═══
 const BG_ART = [
   // ── ROW 1: Top strip (0-20vh) ──
-  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-5vw", top: "-8vh" }, w: "clamp(450px, 50vw, 800px)", rot: -4, drift: { x: 5, y: 4 }, dur: 32 },    // HUGE top-left
-  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { right: "-3vw", top: "-5vh" }, w: "clamp(400px, 45vw, 700px)", rot: 3, drift: { x: -4, y: 6 }, dur: 28 },    // HUGE top-right
-  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { left: "30vw", top: "2vh" }, w: "clamp(250px, 28vw, 420px)", rot: -2, drift: { x: 3, y: -3 }, dur: 34 },     // medium top-center
+  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-5vw", top: "-8vh" }, w: "clamp(350px, 38vw, 600px)", rot: -4, drift: { x: 5, y: 4 }, dur: 32 },     // big top-left
+  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { right: "-3vw", top: "-5vh" }, w: "clamp(320px, 35vw, 550px)", rot: 3, drift: { x: -4, y: 6 }, dur: 28 },    // big top-right
+  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { left: "35vw", top: "5vh" }, w: "clamp(220px, 24vw, 380px)", rot: -2, drift: { x: 3, y: -3 }, dur: 34 },     // medium top-center
 
   // ── ROW 2: Upper-mid (20-40vh) ──
   { src: "/splash/watercolor.png", pos: { left: "2vw", top: "22vh" }, w: "clamp(350px, 40vw, 600px)", rot: 5, drift: { x: 7, y: -3 }, dur: 30 },           // BIG left
@@ -74,8 +74,8 @@ const BG_ART = [
   { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "35vw", top: "68vh" }, w: "clamp(280px, 30vw, 460px)", rot: -3, drift: { x: 4, y: 5 }, dur: 31 },    // medium center
 
   // ── ROW 5: Bottom strip (80-100vh+) ──
-  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "-2vw", bottom: "-8vh" }, w: "clamp(400px, 45vw, 700px)", rot: 4, drift: { x: 6, y: -7 }, dur: 30 },  // HUGE bottom-left
-  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { right: "-4vw", bottom: "-5vh" }, w: "clamp(350px, 40vw, 600px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 }, // BIG bottom-right
+  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "-2vw", bottom: "-8vh" }, w: "clamp(320px, 36vw, 550px)", rot: 4, drift: { x: 6, y: -7 }, dur: 30 },  // big bottom-left
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { right: "-4vw", bottom: "-5vh" }, w: "clamp(300px, 34vw, 520px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 }, // big bottom-right
   { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "28vw", bottom: "5vh" }, w: "clamp(280px, 30vw, 460px)", rot: 2, drift: { x: -3, y: 6 }, dur: 28 },   // medium bottom-center
 
   // ── EXTRA fills for remaining gaps ──
