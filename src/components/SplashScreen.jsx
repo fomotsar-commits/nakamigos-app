@@ -45,27 +45,36 @@ function usePhysics(pieces, containerRef, phase) {
   phaseRef.current = phase;
 
   const initBodies = useCallback((w, h) => {
-    const margin = 20;
     const bodies = [];
-    for (let i = 0; i < pieces.length; i++) {
+    const count = pieces.length;
+
+    // Pre-defined scatter zones to ensure even distribution across viewport
+    // Each zone is a region where one image spawns, with jitter
+    const zones = [
+      { cx: 0.08, cy: 0.15 },  // top-left
+      { cx: 0.92, cy: 0.12 },  // top-right
+      { cx: 0.25, cy: 0.45 },  // mid-left
+      { cx: 0.75, cy: 0.40 },  // mid-right
+      { cx: 0.10, cy: 0.75 },  // bottom-left
+      { cx: 0.88, cy: 0.80 },  // bottom-right
+      { cx: 0.50, cy: 0.20 },  // top-center
+      { cx: 0.45, cy: 0.70 },  // bottom-center
+      { cx: 0.35, cy: 0.88 },  // lower-left
+      { cx: 0.65, cy: 0.55 },  // center-right
+    ];
+
+    for (let i = 0; i < count; i++) {
       const size = pieces[i].size;
       const radius = size / 2;
-      let x, y, attempts = 0, overlap;
-      do {
-        overlap = false;
-        x = margin + radius + Math.random() * (w - size - margin * 2);
-        y = margin + radius + Math.random() * (h - size - margin * 2);
-        for (const b of bodies) {
-          const dx = x - b.x;
-          const dy = y - b.y;
-          const minDist = radius + b.radius + 10;
-          if (dx * dx + dy * dy < minDist * minDist) { overlap = true; break; }
-        }
-        attempts++;
-      } while (overlap && attempts < 200);
+      const zone = zones[i % zones.length];
+      // Add jitter within zone (±8% of viewport)
+      const jitterX = (Math.random() - 0.5) * 0.16;
+      const jitterY = (Math.random() - 0.5) * 0.16;
+      const x = Math.max(radius, Math.min(w - radius, (zone.cx + jitterX) * w));
+      const y = Math.max(radius, Math.min(h - radius, (zone.cy + jitterY) * h));
 
       const angle = Math.random() * Math.PI * 2;
-      const speed = 0.4 + Math.random() * 0.6;
+      const speed = 0.3 + Math.random() * 0.5;
       bodies.push({
         x, y,
         vx: Math.cos(angle) * speed,
