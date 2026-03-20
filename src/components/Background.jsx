@@ -78,7 +78,7 @@ const BG_ART = [
   // Row 5 (top: 78vh+) — stagger left
   { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "25vw", top: "80vh" }, w: "clamp(280px, 30vw, 480px)", rot: 3, drift: { x: 5, y: -5 }, dur: 30 },     // big
   { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "58vw", top: "82vh" }, w: "clamp(240px, 26vw, 420px)", rot: 2, drift: { x: 3, y: -5 }, dur: 31 },     // medium-big
-  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { left: "82vw", top: "78vh" }, w: "clamp(220px, 24vw, 400px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },   // medium
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { left: "35vw", top: "88vh" }, w: "clamp(260px, 28vw, 440px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },   // moved to center-bottom
 
   // Extras filling the empty right-center zone
   { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "55vw", top: "30vh" }, w: "clamp(240px, 26vw, 420px)", rot: -2, drift: { x: -3, y: 4 }, dur: 28 },    // right-center upper
