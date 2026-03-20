@@ -50,39 +50,28 @@ function getColors() {
 }
 
 // ═══ Ghost art — barely visible, deeply atmospheric ═══
-// ═══ BACKGROUND ART — uses all 20 images, scattered everywhere, varied sizes ═══
+// ═══ BACKGROUND ART — 10 images, no overlapping, well spaced ═══
 const BG_ART = [
-  // ── ROW 1: Top strip (0-20vh) ──
-  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-5vw", top: "-8vh" }, w: "clamp(350px, 38vw, 600px)", rot: -4, drift: { x: 5, y: 4 }, dur: 32 },     // big top-left
-  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { right: "-3vw", top: "-5vh" }, w: "clamp(320px, 35vw, 550px)", rot: 3, drift: { x: -4, y: 6 }, dur: 28 },    // big top-right
-  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { left: "35vw", top: "5vh" }, w: "clamp(220px, 24vw, 380px)", rot: -2, drift: { x: 3, y: -3 }, dur: 34 },     // medium top-center
-
-  // ── ROW 2: Upper-mid (20-40vh) ──
-  { src: "/splash/watercolor.png", pos: { left: "2vw", top: "22vh" }, w: "clamp(350px, 40vw, 600px)", rot: 5, drift: { x: 7, y: -3 }, dur: 30 },           // BIG left
-  { src: "/splash/G-FPcYdXMAAKsWR.jpg", pos: { right: "2vw", top: "20vh" }, w: "clamp(300px, 35vw, 550px)", rot: -3, drift: { x: -6, y: 5 }, dur: 26 },    // BIG right
-  { src: "/splash/GVsANPZW4AAv1XY.jpg", pos: { left: "42vw", top: "25vh" }, w: "clamp(200px, 22vw, 350px)", rot: 2, drift: { x: -4, y: 4 }, dur: 27 },    // medium center
-
-  // ── ROW 3: Center (40-60vh) ──
-  { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-3vw", top: "42vh" }, w: "clamp(380px, 42vw, 650px)", rot: -5, drift: { x: 8, y: -5 }, dur: 36 },   // BIG left
-  { src: "/splash/sartoshi3d.png", pos: { right: "-2vw", top: "45vh" }, w: "clamp(350px, 38vw, 580px)", rot: 4, drift: { x: -7, y: 3 }, dur: 34 },          // BIG right
-  { src: "/splash/ninja.png", pos: { left: "22vw", top: "48vh" }, w: "clamp(220px, 24vw, 380px)", rot: -2, drift: { x: 5, y: 6 }, dur: 24 },               // medium center-left
-  { src: "/splash/frogking.png", pos: { right: "18vw", top: "50vh" }, w: "clamp(200px, 22vw, 340px)", rot: 3, drift: { x: -3, y: -5 }, dur: 29 },          // medium center-right
-
-  // ── ROW 4: Lower-mid (60-80vh) ──
-  { src: "/splash/angel.png", pos: { left: "3vw", top: "65vh" }, w: "clamp(320px, 36vw, 520px)", rot: -4, drift: { x: -5, y: -4 }, dur: 26 },              // BIG left
-  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { right: "0vw", top: "62vh" }, w: "clamp(380px, 42vw, 640px)", rot: 5, drift: { x: 6, y: -6 }, dur: 32 },    // BIG right
-  { src: "/splash/HC6HNXsW4AA-UwM.jpg", pos: { left: "35vw", top: "68vh" }, w: "clamp(280px, 30vw, 460px)", rot: -3, drift: { x: 4, y: 5 }, dur: 31 },    // medium center
-
-  // ── ROW 5: Bottom strip (80-100vh+) ──
-  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "-2vw", bottom: "-8vh" }, w: "clamp(320px, 36vw, 550px)", rot: 4, drift: { x: 6, y: -7 }, dur: 30 },  // big bottom-left
-  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { right: "-4vw", bottom: "-5vh" }, w: "clamp(300px, 34vw, 520px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 }, // big bottom-right
-  { src: "/splash/HBbsuPEacAAX0VA.jpg", pos: { left: "28vw", bottom: "5vh" }, w: "clamp(280px, 30vw, 460px)", rot: 2, drift: { x: -3, y: 6 }, dur: 28 },   // medium bottom-center
-
-  // ── EXTRA fills for remaining gaps ──
-  { src: "/splash/G--r5iuXIAEPwLt.jpg", pos: { left: "55vw", top: "35vh" }, w: "clamp(250px, 26vw, 400px)", rot: -3, drift: { x: 5, y: -4 }, dur: 25 },   // medium fill
-  { src: "/splash/G24BZRrakAA1M_9.jpg", pos: { left: "60vw", top: "75vh" }, w: "clamp(300px, 32vw, 480px)", rot: 4, drift: { x: -6, y: 3 }, dur: 35 },    // medium-big fill
-  { src: "/splash/HA5Fd6kWMAAMqL_.jpg", pos: { left: "12vw", top: "82vh" }, w: "clamp(230px, 25vw, 380px)", rot: -2, drift: { x: 4, y: -5 }, dur: 27 },   // medium fill
-  { src: "/splash/skeleton.png", pos: { right: "30vw", top: "85vh" }, w: "clamp(180px, 20vw, 300px)", rot: 3, drift: { x: -4, y: 4 }, dur: 23 },           // medium fill
+  // Top-left corner
+  { src: "/splash/HBl2oMKbIAA813y.jpg", pos: { left: "-6vw", top: "-6vh" }, w: "clamp(200px, 22vw, 380px)", rot: -4, drift: { x: 5, y: 4 }, dur: 32 },
+  // Top-right corner
+  { src: "/splash/HA5nUQ_bsAIHd55.jpg", pos: { right: "-5vw", top: "-4vh" }, w: "clamp(220px, 24vw, 400px)", rot: 3, drift: { x: -4, y: 6 }, dur: 28 },
+  // Left side, 30% down
+  { src: "/splash/HBTG_oqa0AAzPs4.jpg", pos: { left: "-4vw", top: "28vh" }, w: "clamp(200px, 22vw, 360px)", rot: -5, drift: { x: 8, y: -5 }, dur: 36 },
+  // Right side, 35% down
+  { src: "/splash/sartoshi3d.png", pos: { right: "-3vw", top: "33vh" }, w: "clamp(180px, 20vw, 340px)", rot: 4, drift: { x: -7, y: 3 }, dur: 34 },
+  // Left side, 60% down
+  { src: "/splash/angel.png", pos: { left: "-3vw", top: "60vh" }, w: "clamp(180px, 20vw, 320px)", rot: -4, drift: { x: -5, y: -4 }, dur: 26 },
+  // Right side, 65% down
+  { src: "/splash/G_dkPgxX0AA-9SG.jpg", pos: { right: "-4vw", top: "63vh" }, w: "clamp(220px, 24vw, 380px)", rot: 5, drift: { x: 6, y: -6 }, dur: 32 },
+  // Bottom-left
+  { src: "/splash/G-AVjGGakAAuW7Z.jpg", pos: { left: "5vw", bottom: "-6vh" }, w: "clamp(200px, 22vw, 360px)", rot: 4, drift: { x: 6, y: -7 }, dur: 30 },
+  // Bottom-right
+  { src: "/splash/G8jE1EcWMAAvHTy.jpg", pos: { right: "5vw", bottom: "-4vh" }, w: "clamp(180px, 20vw, 340px)", rot: -5, drift: { x: -5, y: -4 }, dur: 33 },
+  // Center-left (subtle, behind content)
+  { src: "/splash/ninja.png", pos: { left: "12vw", top: "45vh" }, w: "clamp(140px, 16vw, 260px)", rot: -2, drift: { x: 5, y: 6 }, dur: 24 },
+  // Center-right (subtle, behind content)
+  { src: "/splash/HCIMNrZWYAAqbo1.jpg", pos: { right: "12vw", top: "48vh" }, w: "clamp(150px, 17vw, 280px)", rot: 2, drift: { x: -4, y: 5 }, dur: 31 },
 ];
 
 function GhostArt({ art, opacity }) {
