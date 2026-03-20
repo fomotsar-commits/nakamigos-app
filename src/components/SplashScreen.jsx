@@ -1104,7 +1104,7 @@ export default function SplashScreen({ onComplete }) {
                 width: "100%", height: "auto", objectFit: "contain", display: "block",
                 borderRadius: 12, imageRendering: piece.pixel ? "pixelated" : "auto",
                 position: "relative", zIndex: 1,
-                filter: `${piece.pixel ? "saturate(1.6) contrast(1.3) brightness(1.2)" : "saturate(1.4) contrast(1.25) brightness(1.15)"} hue-rotate(${velocityChroma * 12}deg)`,
+                filter: `${piece.pixel ? "saturate(1.3) contrast(1.1) brightness(1.1)" : "saturate(1.2) contrast(1.05) brightness(1.1)"}`,
               }} />
 
               {/* Subtle static vignette on art — no rotating light */}
