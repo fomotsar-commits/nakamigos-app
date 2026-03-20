@@ -279,9 +279,10 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
     for (const t of tokens) {
       if (!t.attributes) continue;
       for (const attr of t.attributes) {
-        if (!attr.trait_type || !attr.value) continue;
-        if (!catMap[attr.trait_type]) catMap[attr.trait_type] = new Set();
-        catMap[attr.trait_type].add(attr.value);
+        const traitKey = attr.key || attr.trait_type;
+        if (!traitKey || !attr.value) continue;
+        if (!catMap[traitKey]) catMap[traitKey] = new Set();
+        catMap[traitKey].add(attr.value);
       }
     }
     return Object.entries(catMap).map(([key, vals]) => ({

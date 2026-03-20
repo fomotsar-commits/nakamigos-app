@@ -56,10 +56,17 @@ function detectTag(text) {
 
 /** Strip HTML tags and dangerous characters from user input. */
 function sanitize(str) {
-  // Remove complete and incomplete HTML tags, then collapse control chars
-  return str
-    .replace(/<[^>]*>?/g, "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+  // Use the browser's HTML parser to reliably strip all tags and decode entities.
+  // DOMParser is safer than regex which can miss encoded/malformed tags.
+  try {
+    const doc = new DOMParser().parseFromString(str, "text/html");
+    str = doc.body.textContent || "";
+  } catch {
+    // Fallback: strip tags via regex if DOMParser unavailable (e.g. SSR)
+    str = str.replace(/<[^>]*>?/g, "");
+  }
+  // Collapse control chars
+  return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 }
 
 // ═══ Chat Moderation ═══
@@ -393,10 +400,13 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  /* ── Scroll to bottom when messages change ─────────────────────── */
+  /* ── Scroll to bottom when messages change (only if already near bottom) */
   useEffect(() => {
     const el = listRef.current;
-    if (el) {
+    if (!el) return;
+    // Only auto-scroll if user is within 80px of the bottom (not reading history)
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (isNearBottom) {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight;
       });
@@ -615,26 +625,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
                   {msg.likes.length > 0 && (
                     <span style={styles.likeCount}>{msg.likes.length}</span>
                   )}
-                  {/* Reactions */}
-                  {REACTIONS.map(r => {
-                    const count = (msg.reactions?.[r.key] || []).length;
-                    const reacted = wallet && (msg.reactions?.[r.key] || []).includes(wallet);
-                    return (
-                      <button
-                        key={r.key}
-                        onClick={() => handleLike(msg.id)}
-                        style={{
-                          background: reacted ? "rgba(200,168,80,0.12)" : "none",
-                          border: reacted ? "1px solid rgba(200,168,80,0.2)" : "1px solid transparent",
-                          borderRadius: 4, padding: "1px 4px", cursor: "pointer",
-                          fontSize: 12, lineHeight: 1,
-                        }}
-                        title={r.key}
-                      >
-                        {r.emoji}{count > 0 && <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)", marginLeft: 2 }}>{count}</span>}
-                      </button>
-                    );
-                  })}
+                  {/* Reactions removed — no backend support (schema only has likes array) */}
                   {/* Reply button */}
                   {wallet && (
                     <button

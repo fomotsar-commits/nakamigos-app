@@ -79,7 +79,7 @@ function loadFavorites() {
   try { return JSON.parse(localStorage.getItem("nakamigos_favorites") || "[]"); } catch { return []; }
 }
 function saveFavorites(ids) {
-  localStorage.setItem("nakamigos_favorites", JSON.stringify(ids));
+  try { localStorage.setItem("nakamigos_favorites", JSON.stringify(ids)); } catch { /* quota exceeded */ }
 }
 
 // ═══ Cart (localStorage) ═══
@@ -87,7 +87,7 @@ function loadCart() {
   try { return JSON.parse(localStorage.getItem("nakamigos_cart") || "[]"); } catch { return []; }
 }
 function saveCart(items) {
-  localStorage.setItem("nakamigos_cart", JSON.stringify(items));
+  try { localStorage.setItem("nakamigos_cart", JSON.stringify(items)); } catch { /* quota exceeded */ }
 }
 
 // ═══ Route-based tab mapping (now includes portfolio + deep links) ═══
@@ -255,6 +255,7 @@ function AppInner() {
             setShowKeyboardHelp(false);
           } else {
             setSelected(null);
+            if (location.pathname.startsWith("/nft/")) navigate("/", { replace: true });
             getCards().forEach(c => c.classList.remove("keyboard-focus"));
             focusIndexRef.current = -1;
           }
@@ -264,7 +265,7 @@ function AppInner() {
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [handleTabChange, play, toggleMute, showKeyboardHelp]);
+  }, [handleTabChange, play, toggleMute, showKeyboardHelp, location.pathname, navigate]);
 
   // ═══ Toast system — supports undo actions ═══
   const addToast = useCallback((message, type = "info", opts = {}) => {

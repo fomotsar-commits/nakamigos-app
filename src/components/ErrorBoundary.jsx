@@ -24,14 +24,16 @@ export default class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     console.error("ErrorBoundary caught:", error, errorInfo);
 
-    // Auto-reload once on chunk load failures (stale deployment cache)
+    // Auto-reload on chunk load failures (stale deployment cache) — max 3 attempts
     if (isChunkLoadError(error)) {
       const reloadKey = "nakamigos_chunk_reload";
+      const countKey = "nakamigos_chunk_reload_count";
       const lastReload = sessionStorage.getItem(reloadKey);
+      const reloadCount = parseInt(sessionStorage.getItem(countKey) || "0", 10);
       const now = Date.now();
-      // Only auto-reload once per 30 seconds to prevent reload loops
-      if (!lastReload || now - parseInt(lastReload, 10) > 30000) {
+      if (reloadCount < 3 && (!lastReload || now - parseInt(lastReload, 10) > 30000)) {
         sessionStorage.setItem(reloadKey, String(now));
+        sessionStorage.setItem(countKey, String(reloadCount + 1));
         window.location.reload();
         return;
       }

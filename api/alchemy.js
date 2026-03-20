@@ -17,8 +17,15 @@ const ALLOWED_ENDPOINTS = new Set([
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "https://nakamigos.gallery";
 
 export default async function handler(req, res) {
-  const origin = req.headers.origin || req.headers.referer || "";
-  const isAllowed = origin.includes("localhost") || origin.includes("nakamigos.gallery");
+  const origin = req.headers.origin || "";
+  const ALLOWED_ORIGINS = new Set([
+    "http://localhost:8742",
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "https://nakamigos.gallery",
+    "https://www.nakamigos.gallery",
+  ]);
+  const isAllowed = ALLOWED_ORIGINS.has(origin);
 
   res.setHeader("Access-Control-Allow-Origin", isAllowed ? origin : ALLOWED_ORIGIN);
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");

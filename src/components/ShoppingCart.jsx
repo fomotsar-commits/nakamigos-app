@@ -35,11 +35,12 @@ export default function ShoppingCart({
   }, [cart, listings]);
   const panelRef = useRef(null);
 
-  // ESC to close
+  // ESC to close — stopImmediatePropagation prevents other Escape handlers from firing
   useEffect(() => {
     if (!isOpen) return;
     const handler = (e) => {
       if (e.key === "Escape") {
+        e.stopImmediatePropagation();
         if (confirming) {
           setConfirming(false);
         } else {

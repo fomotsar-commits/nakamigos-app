@@ -20,9 +20,9 @@
   --border: rgba(255, 255, 255, 0.04);
   --border-gold: rgba(200, 170, 100, 0.08);
   --text: #e5e5e5;
-  --text-dim: #666;
-  --text-muted: #444;
-  --text-faint: #333;
+  --text-dim: #888;
+  --text-muted: #6b6b6b;
+  --text-faint: #555;
   --green: #4ade80;
   --red: #ff6464;
   --purple: #818cf8;

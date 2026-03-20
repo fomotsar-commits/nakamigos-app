@@ -59,12 +59,9 @@ export async function approveWeth(amount) {
   const signer = await getSigner();
   const { ethers } = await getEthers();
   const weth = new ethers.Contract(WETH, WETH_ABI, signer);
-  // Approve for at least the requested amount. Use a comfortable margin
-  // above the exact amount to avoid repeated approvals when creating
-  // multiple offers in quick succession (race condition). Seaport only
-  // spends the exact order amount regardless of the approval.
-  const approvalAmount = amount * 2n > amount ? amount * 2n : amount;
-  const tx = await weth.approve(SEAPORT_ADDRESS, approvalAmount);
+  // Approve the exact requested amount. Seaport only spends what the
+  // order specifies, so there's no need for an inflated approval.
+  const tx = await weth.approve(SEAPORT_ADDRESS, amount);
   await tx.wait();
   return tx;
 }

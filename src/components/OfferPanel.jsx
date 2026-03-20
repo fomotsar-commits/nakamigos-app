@@ -24,18 +24,21 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
   const handleAccept = useCallback(async (offer) => {
     if (!wallet) return;
     setAccepting(offer.orderHash);
-    addToast?.("Accepting offer...", "info");
-
-    const result = await acceptOffer(offer);
-
-    if (result.success) {
-      addToast?.(`Offer accepted! tx: ${result.hash.slice(0, 10)}...`, "success");
-    } else if (result.error === "rejected") {
-      addToast?.("Transaction cancelled", "info");
-    } else {
-      addToast?.(result.message || "Failed to accept offer", "error");
+    try {
+      addToast?.("Accepting offer...", "info");
+      const result = await acceptOffer(offer);
+      if (result.success) {
+        addToast?.(`Offer accepted! tx: ${result.hash.slice(0, 10)}...`, "success");
+      } else if (result.error === "rejected") {
+        addToast?.("Transaction cancelled", "info");
+      } else {
+        addToast?.(result.message || "Failed to accept offer", "error");
+      }
+    } catch {
+      addToast?.("Failed to accept offer — please try again", "error");
+    } finally {
+      setAccepting(null);
     }
-    setAccepting(null);
   }, [wallet, addToast]);
 
   const timeLeft = (expiry) => {
@@ -110,7 +113,7 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
         </div>
       ) : (
         <div style={{ maxHeight: 200, overflowY: "auto" }}>
-          {offers.map((offer, i) => (
+          {offers.filter(o => !o.expiry || o.expiry.getTime() > Date.now()).map((offer, i) => (
             <div
               key={offer.orderHash || i}
               style={{

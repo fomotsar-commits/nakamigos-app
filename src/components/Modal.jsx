@@ -11,8 +11,11 @@ const ComparableSales = lazy(() => import("./ComparableSales").catch(() => ({ de
 
 function FairValueBadge({ nft, floorPrice }) {
   if (!nft?.rank || !floorPrice || floorPrice <= 0) return null;
-  const avgRank = 10000; // median of 20K collection
-  const fairValue = floorPrice * (avgRank / nft.rank);
+  const supply = 20000;
+  // Rarity multiplier: log-based scale capped at 5x floor to avoid absurd estimates
+  const percentile = 1 - (nft.rank - 1) / supply; // 0..1, higher = rarer
+  const multiplier = 1 + Math.log1p(percentile * 9) / Math.log(10) * 1.5; // ~1x to ~2.5x
+  const fairValue = Math.min(floorPrice * multiplier, floorPrice * 5);
   const label = nft.price
     ? nft.price < fairValue * 0.85 ? "UNDERVALUED" : nft.price > fairValue * 1.15 ? "OVERVALUED" : "FAIR"
     : null;
@@ -99,7 +102,12 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
 
   useEffect(() => {
     if (!nft) return;
-    const handleKey = (e) => { if (e.key === "Escape") onClose(); };
+    const handleKey = (e) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
     document.addEventListener("keydown", handleKey);
     document.body.style.overflow = "hidden";
     return () => {
@@ -253,19 +261,24 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                 onClick={async () => {
                   if (!wallet) { onConnect?.(); return; }
                   setBuying(true);
-                  addToast?.(`Purchasing Nakamigos #${nft.id}...`, "info");
-                  const result = await fulfillSeaportOrder(nft);
-                  if (result.success) {
-                    addToast?.(`Success! Bought #${nft.id}`, "success");
-                    onClose();
-                  } else if (result.error === "rejected") {
-                    addToast?.("Transaction cancelled", "info");
-                  } else if (result.error === "insufficient") {
-                    addToast?.("Insufficient ETH balance", "error");
-                  } else {
-                    addToast?.(result.message || "Purchase failed", "error");
+                  try {
+                    addToast?.(`Purchasing Nakamigos #${nft.id}...`, "info");
+                    const result = await fulfillSeaportOrder(nft);
+                    if (result.success) {
+                      addToast?.(`Success! Bought #${nft.id}`, "success");
+                      onClose();
+                    } else if (result.error === "rejected") {
+                      addToast?.("Transaction cancelled", "info");
+                    } else if (result.error === "insufficient") {
+                      addToast?.("Insufficient ETH balance", "error");
+                    } else {
+                      addToast?.(result.message || "Purchase failed", "error");
+                    }
+                  } catch {
+                    addToast?.("Purchase failed — please try again", "error");
+                  } finally {
+                    setBuying(false);
                   }
-                  setBuying(false);
                 }}
               >
                 {buying ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${nft.price.toFixed(4)} ETH`}
@@ -275,17 +288,6 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                 Buy on OpenSea
               </button>
             )}
-            <button
-              style={{
-                fontFamily: "var(--mono)", fontSize: 11, color: "var(--naka-blue)",
-                background: "rgba(111,168,220,0.06)", border: "1px solid rgba(111,168,220,0.15)",
-                borderRadius: 8, padding: "10px 16px", cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-              onClick={() => setShowOfferModal(true)}
-            >
-              Make Offer
-            </button>
           </div>
 
           {/* Offers on this token */}

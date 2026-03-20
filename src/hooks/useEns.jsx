@@ -74,11 +74,15 @@ export default function useEns(address) {
       return;
     }
 
+    let stale = false;
     setLoading(true);
     resolveEns(address).then((n) => {
-      setName(n);
-      setLoading(false);
+      if (!stale) {
+        setName(n);
+        setLoading(false);
+      }
     });
+    return () => { stale = true; };
   }, [address]);
 
   return { ensName: name, loading };

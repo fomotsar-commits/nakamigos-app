@@ -323,6 +323,7 @@ function NoiseOverlay({ opacity }) {
   return (
     <canvas
       ref={canvasRef}
+      aria-hidden="true"
       style={{
         position: "fixed", inset: 0, zIndex: 2, pointerEvents: "none",
         width: "100%", height: "100%",
@@ -339,6 +340,9 @@ function Starfield() {
   const canvasRef = useRef(null);
 
   useEffect(() => {
+    // Skip animation entirely for users who prefer reduced motion
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -394,7 +398,20 @@ function Starfield() {
     let lastShootTime = 0;
 
     let raf;
+    let paused = false;
+    const onVisibility = () => {
+      if (document.hidden) {
+        paused = true;
+        cancelAnimationFrame(raf);
+      } else {
+        paused = false;
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     function draw(t) {
+      if (paused) return;
       ctx.clearRect(0, 0, w, h);
       for (const s of stars) {
         const twinkle = Math.sin(t * s.twinkleSpeed + s.twinkleOffset);
@@ -457,12 +474,16 @@ function Starfield() {
       raf = requestAnimationFrame(draw);
     }
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   return (
     <canvas
       ref={canvasRef}
+      aria-hidden="true"
       style={{
         position: "fixed", inset: 0, zIndex: 3, pointerEvents: "none",
         width: "100%", height: "100%",

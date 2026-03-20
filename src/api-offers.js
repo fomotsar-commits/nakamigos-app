@@ -204,7 +204,7 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
     // Step 5: Sign EIP-712
     const domain = {
       name: "Seaport",
-      version: "1.6",
+      version: "1.5",
       chainId: 1,
       verifyingContract: SEAPORT_ADDRESS,
     };
@@ -360,7 +360,7 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
 
     const domain = {
       name: "Seaport",
-      version: "1.6",
+      version: "1.5",
       chainId: 1,
       verifyingContract: SEAPORT_ADDRESS,
     };
@@ -516,7 +516,7 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
 
     const domain = {
       name: "Seaport",
-      version: "1.6",
+      version: "1.5",
       chainId: 1,
       verifyingContract: SEAPORT_ADDRESS,
     };
@@ -691,6 +691,15 @@ export async function acceptOffer(offer) {
     const txData = data.fulfillment_data?.transaction;
     if (!txData?.to) {
       return { error: "failed", message: "Invalid fulfillment data" };
+    }
+
+    // Validate the transaction target is a known Seaport contract
+    const knownSeaportAddresses = new Set([
+      "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", // Seaport 1.5
+      "0x0000000000000068f116a894984e2db1123eb395", // Seaport 1.6
+    ]);
+    if (!knownSeaportAddresses.has(txData.to.toLowerCase())) {
+      return { error: "failed", message: "Unexpected transaction target — aborting for safety" };
     }
 
     // Encode calldata using ABI parameter names to avoid

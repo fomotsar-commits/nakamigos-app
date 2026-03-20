@@ -101,9 +101,14 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
     }
   }, [wallet, onConnect, price, expiration, nft, trait, isTraitOffer, isCollectionOffer, addToast]);
 
-  // Close on Escape
+  // Close on Escape — stopImmediatePropagation prevents parent modal from also closing
   useEffect(() => {
-    const h = (e) => { if (e.key === "Escape") onClose(); };
+    const h = (e) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);

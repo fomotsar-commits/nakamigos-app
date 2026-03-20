@@ -218,37 +218,11 @@ export async function toggleLike({ messageId, wallet }) {
     .single();
 
   if (error) {
-    console.error("[supabase] toggleLike RPC error:", error);
-    // Fallback to read-then-write if RPC not available
-    const { data: existing, error: fetchErr } = await supabase
-      .from("messages")
-      .select("likes")
-      .eq("id", messageId)
-      .single();
-
-    if (fetchErr) {
-      console.error("[supabase] toggleLike fetch error:", fetchErr);
-      return null;
-    }
-
-    const currentLikes = existing.likes || [];
-    const already = currentLikes.includes(wallet);
-    const newLikes = already
-      ? currentLikes.filter((w) => w !== wallet)
-      : [...currentLikes, wallet];
-
-    const { data: updated, error: updateErr } = await supabase
-      .from("messages")
-      .update({ likes: newLikes })
-      .eq("id", messageId)
-      .select()
-      .single();
-
-    if (updateErr) {
-      console.error("[supabase] toggleLike update error:", updateErr);
-      return null;
-    }
-    return rowToMsg(updated);
+    // The RPC function is the only safe way to toggle likes atomically.
+    // A read-then-write fallback would have a TOCTOU race condition where
+    // concurrent likes could overwrite each other. Fail gracefully instead.
+    console.error("[supabase] toggleLike RPC unavailable:", error.message);
+    return null;
   }
   return rowToMsg(data);
 }
