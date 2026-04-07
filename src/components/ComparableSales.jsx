@@ -1,9 +1,11 @@
 import { useState, useEffect, useMemo } from "react";
 import { Eth } from "./Icons";
 import { fetchActivity } from "../api";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 // Shows recent sales of tokens with similar traits to the selected NFT
 export default function ComparableSales({ nft, allTokens }) {
+  const collection = useActiveCollection();
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -25,7 +27,7 @@ export default function ComparableSales({ nft, allTokens }) {
   useEffect(() => {
     if (!similarTokenIds.length) { setLoading(false); return; }
     setLoading(true);
-    fetchActivity({ limit: 50, daysBack: 90 })
+    fetchActivity({ contract: collection.contract, limit: 50, daysBack: 90 })
       .then((data) => {
         const idSet = new Set(similarTokenIds.map((t) => t.id));
         const matching = (data.activities || []).filter(
@@ -35,12 +37,29 @@ export default function ComparableSales({ nft, allTokens }) {
       })
       .catch(() => setSales([]))
       .finally(() => setLoading(false));
-  }, [similarTokenIds]);
+  }, [similarTokenIds, collection.contract]);
 
-  if (loading) return null;
-  if (sales.length === 0) return null;
+  if (loading && similarTokenIds.length > 0) {
+    return (
+      <div style={{ marginTop: 16 }}>
+        <div style={{
+          fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
+          letterSpacing: "0.08em", marginBottom: 8,
+        }}>
+          COMPARABLE SALES
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="skeleton" style={{ height: 32, borderRadius: 8, animationDelay: `${i * 60}ms` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (loading || sales.length === 0) return null;
 
-  const avgPrice = sales.reduce((s, a) => s + a.price, 0) / sales.length;
+  const validSales = sales.filter((a) => typeof a.price === "number" && Number.isFinite(a.price));
+  const avgPrice = validSales.length > 0 ? validSales.reduce((s, a) => s + a.price, 0) / validSales.length : 0;
 
   return (
     <div style={{ marginTop: 16 }}>
@@ -71,8 +90,8 @@ export default function ComparableSales({ nft, allTokens }) {
             <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text)", flex: 1 }}>
               {sale.token?.name || `#${sale.token?.id}`}
             </span>
-            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "#4ade80", fontWeight: 600 }}>
-              <Eth size={10} /> {sale.price.toFixed(4)}
+            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--green)", fontWeight: 600 }}>
+              <Eth size={10} /> {sale.price?.toFixed(4) ?? "\u2014"}
             </span>
             <span style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)" }}>
               {formatTimeAgo(sale.time)}

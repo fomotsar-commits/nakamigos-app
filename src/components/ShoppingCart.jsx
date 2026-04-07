@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { fulfillSeaportOrder, getProvider } from "../api";
-import { recordTransaction } from "./TransactionHistory";
-
-const STALE_THRESHOLD_MS = 3 * 60 * 1000; // 3 minutes
+import { recordTransaction } from "../lib/transactions";
+import { useActiveCollection } from "../contexts/CollectionContext";
+import EmptyState from "./EmptyState";
 
 export default function ShoppingCart({
   cart,
@@ -18,6 +18,7 @@ export default function ShoppingCart({
   listings,
   onRefreshCart,
 }) {
+  const { slug } = useActiveCollection();
   const [buying, setBuying] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const [confirming, setConfirming] = useState(false);
@@ -30,7 +31,7 @@ export default function ShoppingCart({
     return cart.filter(item => {
       const currentListing = listings.find(l => String(l.tokenId) === String(item.id));
       if (!currentListing) return true; // listing may have been removed
-      return currentListing.price !== item.price;
+      return Math.abs(currentListing.price - item.price) > 1e-6;
     });
   }, [cart, listings]);
   const panelRef = useRef(null);
@@ -52,11 +53,24 @@ export default function ShoppingCart({
     return () => window.removeEventListener("keydown", handler);
   }, [isOpen, onClose, confirming]);
 
-  // Focus trap basics — focus the panel when opened
+  // Focus trap — focus panel on open and trap Tab key within it
   useEffect(() => {
-    if (isOpen && panelRef.current) {
-      panelRef.current.focus();
-    }
+    if (!isOpen) return;
+    if (panelRef.current) panelRef.current.focus();
+    const handleTab = (e) => {
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const focusable = panelRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || document.activeElement === panelRef.current) { e.preventDefault(); last.focus(); }
+      } else {
+        if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener("keydown", handleTab);
+    return () => window.removeEventListener("keydown", handleTab);
   }, [isOpen]);
 
   // Reset confirmation when cart changes
@@ -163,7 +177,7 @@ export default function ShoppingCart({
       const result = await fulfillSeaportOrder(item);
 
       if (result.success) {
-        recordTransaction({ type: "buy", nft: item, price: item.price, hash: result.hash, wallet });
+        recordTransaction({ type: "buy", nft: item, price: item.price, hash: result.hash, wallet, slug });
         addToast?.(`Purchased ${item.name}!`, "success");
         onRemove(item.id);
       } else if (result.error === "rejected") {
@@ -195,7 +209,7 @@ export default function ShoppingCart({
     setBuying(false);
     setProgress({ current: 0, total: 0 });
     setEstimatedGas(null);
-  }, [purchasableItems, listings, onRemove, addToast, wallet]);
+  }, [purchasableItems, listings, onRemove, addToast, wallet, slug]);
 
   const handleCancelConfirm = useCallback(() => {
     setConfirming(false);
@@ -211,9 +225,9 @@ export default function ShoppingCart({
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: 9998,
+          zIndex: 8000,
           background: "rgba(0,0,0,0.55)",
-          backdropFilter: "blur(4px)",
+          backdropFilter: "blur(6px)",
           opacity: isOpen ? 1 : 0,
           pointerEvents: isOpen ? "auto" : "none",
           transition: "opacity 0.3s ease",
@@ -234,7 +248,7 @@ export default function ShoppingCart({
           bottom: 0,
           width: 380,
           maxWidth: "100vw",
-          zIndex: 9999,
+          zIndex: 8001,
           background: "var(--surface, #111)",
           borderLeft: "1px solid var(--border, #222)",
           display: "flex",
@@ -305,31 +319,7 @@ export default function ShoppingCart({
           padding: "10px 0",
         }}>
           {cart.length === 0 ? (
-            <div style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              height: "100%",
-              padding: "40px 30px",
-              textAlign: "center",
-            }}>
-              <div style={{
-                fontSize: 40,
-                marginBottom: 16,
-                opacity: 0.2,
-              }}>
-                🛒
-              </div>
-              <div style={{
-                fontFamily: "var(--display)",
-                fontSize: 14,
-                color: "var(--text-dim)",
-                lineHeight: 1.6,
-              }}>
-                Your cart is empty — browse listings to add items
-              </div>
-            </div>
+            <EmptyState type="cart" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }} />
           ) : (
             cart.map((item) => (
               <div

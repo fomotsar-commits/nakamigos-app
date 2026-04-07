@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const STEPS = [
   {
     target: ".gallery-grid, .virtual-gallery-grid, [data-tour='gallery']",
     title: "Gallery",
-    body: "Browse 20,000 unique Nakamigos with rarity scores and trait filtering",
+    body: null, // dynamic — set at render time using collection name
     position: "bottom",
   },
   {
@@ -34,7 +35,7 @@ const STEPS = [
   },
 ];
 
-const STORAGE_KEY = "nakamigos_onboarded";
+// Storage key is parameterized per collection via useActiveCollection
 
 // ═══ Keyframes injected once ═══
 let styleInjected = false;
@@ -124,6 +125,8 @@ function resolveTarget(selectorGroup) {
 }
 
 export default function Onboarding({ onComplete }) {
+  const collection = useActiveCollection();
+  const storageKey = `${collection.slug}_onboarded`;
   const [active, setActive] = useState(false);
   const [step, setStep] = useState(0);
   const [tooltipPos, setTooltipPos] = useState(null);
@@ -132,12 +135,12 @@ export default function Onboarding({ onComplete }) {
 
   // ── First-visit detection ──
   useEffect(() => {
-    if (localStorage.getItem(STORAGE_KEY) === "true") return;
+    if (localStorage.getItem(storageKey) === "true") return;
     injectKeyframes();
     // small delay so the page has time to render target elements
     const timer = setTimeout(() => setActive(true), 600);
     return () => clearTimeout(timer);
-  }, []);
+  }, [storageKey]);
 
   // ── Position tooltip relative to target ──
   const positionTooltip = useCallback(() => {
@@ -213,9 +216,9 @@ export default function Onboarding({ onComplete }) {
 
   const finish = useCallback(() => {
     setActive(false);
-    localStorage.setItem(STORAGE_KEY, "true");
+    try { localStorage.setItem(storageKey, "true"); } catch { /* quota exceeded */ }
     onComplete?.();
-  }, [onComplete]);
+  }, [onComplete, storageKey]);
 
   const next = useCallback(() => {
     if (step >= STEPS.length - 1) {
@@ -381,7 +384,7 @@ export default function Onboarding({ onComplete }) {
   const nextBtnStyle = {
     ...btnBase,
     background: "var(--naka-blue, #6fa8dc)",
-    color: "#111",
+    color: "var(--bg)",
   };
 
   return (
@@ -417,7 +420,7 @@ export default function Onboarding({ onComplete }) {
 
         {/* Content */}
         <h3 style={titleStyle}>{cfg.title}</h3>
-        <p style={bodyStyle}>{cfg.body}</p>
+        <p style={bodyStyle}>{cfg.body || `Browse the ${collection.name} collection with rarity scores and trait filtering`}</p>
 
         {/* Progress dots */}
         <div style={dotsContainerStyle}>

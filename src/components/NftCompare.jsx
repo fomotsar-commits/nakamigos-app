@@ -2,11 +2,9 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import NftImage from "./NftImage";
 import { Eth } from "./Icons";
 import { fetchWalletNfts, getProvider, shortenAddress } from "../api";
-import { CONTRACT, WETH, SEAPORT_ADDRESS } from "../constants";
+import { WETH, SEAPORT_ADDRESS, SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, CONDUIT_KEY, CONDUIT_ADDRESS } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 import { createTradeOffer, getIncomingTrades, updateTradeStatus } from "../lib/userdata";
-
-const CONDUIT_KEY = "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000";
-const CONDUIT_ADDRESS = "0x1E0049783F008A0085193E00003D00cd54003c71";
 
 const cardStyle = {
   background: "var(--surface-glass)",
@@ -61,7 +59,7 @@ const tradeButtonStyle = {
   borderRadius: 12,
   border: "none",
   background: "var(--gold)",
-  color: "#000",
+  color: "var(--bg)",
   fontFamily: "var(--pixel)",
   fontSize: 10,
   letterSpacing: "0.06em",
@@ -90,7 +88,7 @@ function NftSlot({ nft, label, searchValue, onSearchChange, searchResults, onSel
           <NftImage
             nft={nft}
             large
-            style={{ width: "100%", aspectRatio: "1", objectFit: "cover", imageRendering: "pixelated", borderRadius: 12 }}
+            style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 12 }}
           />
           <div style={{
             position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: "50%",
@@ -149,7 +147,7 @@ function NftSlot({ nft, label, searchValue, onSearchChange, searchResults, onSel
               onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
             >
-              <NftImage nft={n} style={{ width: 36, height: 36, borderRadius: 6, objectFit: "cover", imageRendering: "pixelated" }} />
+              <NftImage nft={n} style={{ width: 36, height: 36, borderRadius: 6, objectFit: "cover" }} />
               <span style={{ fontFamily: "var(--display)", fontSize: 13, color: "var(--text)" }}>{n.name}</span>
               {n.rank && <span style={{ marginLeft: "auto", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 10 }}>#{n.rank}</span>}
             </div>
@@ -169,6 +167,7 @@ function NftSlot({ nft, label, searchValue, onSearchChange, searchResults, onSel
 }
 
 export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast }) {
+  const collection = useActiveCollection();
   // Left panel (your NFT)
   const [yourNft, setYourNft] = useState(null);
   const [yourSearch, setYourSearch] = useState("");
@@ -189,6 +188,16 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
   const [incomingTrades, setIncomingTrades] = useState([]);
   const [loadingTrades, setLoadingTrades] = useState(false);
 
+  // Reset selections when collection changes
+  useEffect(() => {
+    setYourNft(null);
+    setTheirNft(null);
+    setYourSearch("");
+    setTheirSearch("");
+    setYourEth("");
+    setTheirEth("");
+  }, [collection.slug]);
+
   // Fetch owned NFTs when wallet changes
   useEffect(() => {
     if (!wallet) {
@@ -197,7 +206,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
     }
     let cancelled = false;
     setLoadingOwned(true);
-    fetchWalletNfts(wallet).then(({ tokens: owned }) => {
+    fetchWalletNfts(wallet, collection.contract, collection.metadataBase).then(({ tokens: owned }) => {
       if (!cancelled) {
         // Enrich with rarity data from full collection
         const enriched = owned.map((o) => {
@@ -207,20 +216,25 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
         setOwnedNfts(enriched);
         setLoadingOwned(false);
       }
+    }).catch(() => {
+      if (!cancelled) {
+        setOwnedNfts([]);
+        setLoadingOwned(false);
+      }
     });
     return () => { cancelled = true; };
-  }, [wallet, tokens]);
+  }, [wallet, tokens, collection.contract]);
 
   // Fetch incoming trades
   const refreshTrades = useCallback(async () => {
     if (!wallet) { setIncomingTrades([]); return; }
     setLoadingTrades(true);
     try {
-      const trades = await getIncomingTrades(wallet);
+      const trades = await getIncomingTrades(wallet, collection.slug);
       setIncomingTrades(trades);
     } catch { /* silent */ }
     setLoadingTrades(false);
-  }, [wallet]);
+  }, [wallet, collection.slug]);
 
   useEffect(() => { refreshTrades(); }, [refreshTrades]);
 
@@ -273,7 +287,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
         "function isApprovedForAll(address owner, address operator) view returns (bool)",
         "function setApprovalForAll(address operator, bool approved)",
       ];
-      const nftContract = new ethers.Contract(CONTRACT, erc721ABI, signer);
+      const nftContract = new ethers.Contract(collection.contract, erc721ABI, signer);
       const isApproved = await nftContract.isApprovedForAll(offererAddress, CONDUIT_ADDRESS);
       if (!isApproved) {
         const approveTx = await nftContract.setApprovalForAll(CONDUIT_ADDRESS, true);
@@ -326,7 +340,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
       const offer = [
         {
           itemType: 2, // ERC721
-          token: CONTRACT,
+          token: collection.contract,
           identifierOrCriteria: String(yourNft.id),
           startAmount: "1",
           endAmount: "1",
@@ -347,7 +361,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
       const consideration = [
         {
           itemType: 2, // ERC721
-          token: CONTRACT,
+          token: collection.contract,
           identifierOrCriteria: String(theirNft.id),
           startAmount: "1",
           endAmount: "1",
@@ -398,46 +412,8 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
       const counter = await seaport.getCounter(offererAddress);
 
       // Step 4: Sign EIP-712
-      const domain = {
-        name: "Seaport",
-        version: "1.6",
-        chainId: 1,
-        verifyingContract: SEAPORT_ADDRESS,
-      };
-
-      const types = {
-        OrderComponents: [
-          { name: "offerer", type: "address" },
-          { name: "zone", type: "address" },
-          { name: "offer", type: "OfferItem[]" },
-          { name: "consideration", type: "ConsiderationItem[]" },
-          { name: "orderType", type: "uint8" },
-          { name: "startTime", type: "uint256" },
-          { name: "endTime", type: "uint256" },
-          { name: "zoneHash", type: "bytes32" },
-          { name: "salt", type: "uint256" },
-          { name: "conduitKey", type: "bytes32" },
-          { name: "counter", type: "uint256" },
-        ],
-        OfferItem: [
-          { name: "itemType", type: "uint8" },
-          { name: "token", type: "address" },
-          { name: "identifierOrCriteria", type: "uint256" },
-          { name: "startAmount", type: "uint256" },
-          { name: "endAmount", type: "uint256" },
-        ],
-        ConsiderationItem: [
-          { name: "itemType", type: "uint8" },
-          { name: "token", type: "address" },
-          { name: "identifierOrCriteria", type: "uint256" },
-          { name: "startAmount", type: "uint256" },
-          { name: "endAmount", type: "uint256" },
-          { name: "recipient", type: "address" },
-        ],
-      };
-
       const signData = { ...orderParameters, counter: counter.toString() };
-      const signature = await signer.signTypedData(domain, types, signData);
+      const signature = await signer.signTypedData(SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, signData);
 
       // Step 5: Store in Supabase for discovery
       setStep("Storing trade...");
@@ -449,7 +425,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
         ethRequested: ethRequestedNum,
         orderData: orderParameters,
         signature,
-      });
+      }, collection.slug);
 
       addToast?.(`Trade offer sent: #${yourNft.id} for #${theirNft.id}`, "success");
       setYourNft(null);
@@ -464,28 +440,49 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
         addToast?.("Trade cancelled", "info");
       } else {
         console.error("Trade error:", err);
-        addToast?.(err.shortMessage || err.message || "Trade failed", "error");
+        addToast?.("Trade failed. Please try again or check your wallet connection.", "error");
       }
     }
     setSubmitting(false);
     setStep("");
-  }, [wallet, onConnect, yourNft, theirNft, yourEth, theirEth, addToast, refreshTrades]);
+  }, [wallet, onConnect, yourNft, theirNft, yourEth, theirEth, addToast, refreshTrades, collection.contract, collection.slug]);
 
   // Handle accept/decline on incoming trades
   const handleTradeAction = useCallback(async (tradeId, action) => {
     try {
-      await updateTradeStatus(tradeId, action);
+      await updateTradeStatus(tradeId, action, collection.slug);
       addToast?.(`Trade ${action}`, action === "accepted" ? "success" : "info");
       refreshTrades();
     } catch (err) {
-      addToast?.("Failed to update trade", "error");
+      addToast?.("Failed to update trade. Please try again.", "error");
     }
-  }, [addToast, refreshTrades]);
+  }, [addToast, refreshTrades, collection.slug]);
 
   // Find token data from tokens array
   const findToken = useCallback((tokenId) => {
     return tokens.find((t) => String(t.id) === String(tokenId)) || null;
   }, [tokens]);
+
+  if (!wallet) {
+    return (
+      <section style={{ maxWidth: 900, margin: "0 auto", padding: "32px 16px" }}>
+        <div className="wallet-connect-prompt">
+          <div className="wallet-connect-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M16 3h5v5" /><path d="M4 20L21 3" /><path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" />
+            </svg>
+          </div>
+          <h3 className="wallet-connect-title">Connect Your Wallet</h3>
+          <p className="wallet-connect-desc">
+            Connect your wallet to swap {collection.name} directly with other holders through peer-to-peer trades.
+          </p>
+          <button className="btn-primary wallet-connect-btn" onClick={onConnect}>
+            Connect Wallet
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section style={{ maxWidth: 900, margin: "0 auto", padding: "32px 16px" }}>
@@ -495,7 +492,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
           P2P TRADE
         </div>
         <div style={{ fontFamily: "var(--display)", fontSize: 14, color: "var(--text-dim)", maxWidth: 500, margin: "0 auto" }}>
-          Swap Nakamigos directly with other holders. Select your NFT, pick the one you want, and send a trade offer.
+          Swap {collection.name} directly with other holders. Select your NFT, pick the one you want, and send a trade offer.
         </div>
       </div>
 
@@ -506,29 +503,17 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
           <div style={{ fontFamily: "var(--pixel)", fontSize: 9, color: "var(--naka-blue)", letterSpacing: "0.06em", textAlign: "center" }}>
             YOUR NFT
           </div>
-          {!wallet ? (
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "24px 0" }}>
-              <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", textAlign: "center" }}>
-                Connect wallet to see your NFTs
-              </div>
-              <button
-                onClick={onConnect}
-                style={{
-                  padding: "10px 20px", borderRadius: 10, border: "1px solid var(--border)",
-                  background: "var(--surface-glass)", color: "var(--text)", fontFamily: "var(--pixel)",
-                  fontSize: 9, cursor: "pointer", letterSpacing: "0.04em",
-                }}
-              >
-                CONNECT WALLET
-              </button>
-            </div>
-          ) : loadingOwned ? (
-            <div style={{ textAlign: "center", padding: "24px 0", fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>
-              Loading your NFTs...
+          {loadingOwned ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0" }}>
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="skeleton" style={{ height: 40, borderRadius: 8, animationDelay: `${i * 60}ms` }} />
+              ))}
             </div>
           ) : ownedNfts.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "24px 0", fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>
-              No Nakamigos found in your wallet
+            <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+              <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDDBC"}</div>
+              <div className="empty-state-title" style={{ fontSize: 13 }}>No {collection.name} Found</div>
+              <div className="empty-state-text" style={{ fontSize: 10 }}>Your wallet does not hold any {collection.name} NFTs to trade.</div>
             </div>
           ) : (
             <NftSlot
@@ -600,7 +585,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
             searchResults={theirResults}
             onSelect={(n) => { setTheirNft(n); setTheirSearch(""); }}
             onClear={() => setTheirNft(null)}
-            placeholder="Search any Nakamigo..."
+            placeholder={`Search any ${collection.name}...`}
           />
 
           {/* ETH request */}
@@ -652,16 +637,22 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
         </div>
 
         {!wallet ? (
-          <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", textAlign: "center", padding: "16px 0" }}>
-            Connect wallet to see incoming trades
+          <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+            <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDD12"}</div>
+            <div className="empty-state-title" style={{ fontSize: 13 }}>Wallet Not Connected</div>
+            <div className="empty-state-text" style={{ fontSize: 10 }}>Connect your wallet to see incoming trade offers.</div>
           </div>
         ) : loadingTrades ? (
-          <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", textAlign: "center", padding: "16px 0" }}>
-            Loading trades...
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 0" }}>
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="skeleton" style={{ height: 44, borderRadius: 8, animationDelay: `${i * 60}ms` }} />
+            ))}
           </div>
         ) : incomingTrades.length === 0 ? (
-          <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", textAlign: "center", padding: "16px 0" }}>
-            No pending trade offers
+          <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+            <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83E\uDD1D"}</div>
+            <div className="empty-state-title" style={{ fontSize: 13 }}>No Pending Trades</div>
+            <div className="empty-state-text" style={{ fontSize: 10 }}>Incoming trade offers will appear here.</div>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -678,7 +669,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
                   {/* Their offered NFT */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 0" }}>
                     {fromToken ? (
-                      <NftImage nft={fromToken} style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover", imageRendering: "pixelated" }} />
+                      <NftImage nft={fromToken} style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover" }} />
                     ) : (
                       <div style={{ width: 48, height: 48, borderRadius: 8, background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)" }}>
                         #{trade.fromTokenId || trade.from_token_id}
@@ -707,7 +698,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
                   {/* Your NFT they want */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 0" }}>
                     {toToken ? (
-                      <NftImage nft={toToken} style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover", imageRendering: "pixelated" }} />
+                      <NftImage nft={toToken} style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover" }} />
                     ) : (
                       <div style={{ width: 48, height: 48, borderRadius: 8, background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)" }}>
                         #{trade.toTokenId || trade.to_token_id}
@@ -731,7 +722,7 @@ export default function NftCompare({ tokens, onPick, wallet, onConnect, addToast
                       onClick={() => handleTradeAction(tradeId, "accepted")}
                       style={{
                         padding: "8px 16px", borderRadius: 8, border: "none",
-                        background: "var(--gold)", color: "#000", fontFamily: "var(--pixel)",
+                        background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--pixel)",
                         fontSize: 8, cursor: "pointer", letterSpacing: "0.04em", fontWeight: 700,
                       }}
                     >

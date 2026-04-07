@@ -1,30 +1,28 @@
-import { useState, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { Eth } from "./Icons";
 import MakeOfferModal from "./MakeOfferModal";
-import { fetchCollectionOffers, fetchTraitOffers } from "../api-offers";
+import { useCollectionOffers, useTraitOffers } from "../hooks/useOffers";
+import EmptyState from "./EmptyState";
 
 export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
-  const [collectionOffers, setCollectionOffers] = useState([]);
-  const [traitOffers, setTraitOffers] = useState({});
-  const [loading, setLoading] = useState(true);
+  const { data: collectionOffers = [], isLoading: coLoading, refetch: refetchCO } = useCollectionOffers();
+  const { data: traitOffers = {}, isLoading: toLoading, refetch: refetchTO } = useTraitOffers();
+  const loading = coLoading || toLoading;
   const [showOfferModal, setShowOfferModal] = useState(null); // null | "collection" | { key, value }
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([fetchCollectionOffers(), fetchTraitOffers()])
-      .then(([co, to]) => {
-        setCollectionOffers(co);
-        setTraitOffers(to);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+  const refreshOffers = useCallback(() => {
+    refetchCO();
+    refetchTO();
+  }, [refetchCO, refetchTO]);
 
   // Flatten trait offers into a displayable list
   const traitOfferList = [];
   for (const [traitType, values] of Object.entries(traitOffers)) {
     for (const [traitValue, data] of Object.entries(values)) {
-      const price = data?.price?.value ? parseFloat(data.price.value) / 1e18 : null;
+      let price = null;
+      try {
+        if (data?.price?.value) price = Number(BigInt(data.price.value) * 10000n / BigInt(1e18)) / 10000;
+      } catch { /* malformed price data */ }
       if (price) {
         traitOfferList.push({
           traitType,
@@ -70,8 +68,10 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
       </div>
 
       {loading ? (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", padding: "10px 0" }}>
-          Loading offers...
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0" }}>
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="skeleton" style={{ height: 44, borderRadius: 10, animationDelay: `${i * 60}ms` }} />
+          ))}
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -93,7 +93,7 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
                   BEST COLLECTION OFFER
                 </div>
                 <div style={{ fontFamily: "var(--display)", fontSize: 20, fontWeight: 600, color: "var(--text)", marginTop: 4 }}>
-                  <Eth size={13} /> {bestCollectionOffer.price?.toFixed(4) || "—"}
+                  <Eth size={13} /> {bestCollectionOffer.price != null && Number.isFinite(bestCollectionOffer.price) ? bestCollectionOffer.price.toFixed(4) : "—"}
                 </div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 4 }}>
                   {bestCollectionOffer.maker ? `by ${bestCollectionOffer.maker.slice(0, 6)}...${bestCollectionOffer.maker.slice(-4)}` : ""}
@@ -103,9 +103,7 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
 
             <div style={{ maxHeight: 200, overflowY: "auto" }}>
               {collectionOffers.length === 0 ? (
-                <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)", padding: "8px 0" }}>
-                  No collection offers yet
-                </div>
+                <EmptyState type="collectionOffers" compact />
               ) : (
                 collectionOffers.slice(0, 10).map((offer, i) => (
                   <div key={offer.orderHash || i} style={{
@@ -135,9 +133,7 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
 
             <div style={{ maxHeight: 260, overflowY: "auto" }}>
               {traitOfferList.length === 0 ? (
-                <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)", padding: "8px 0" }}>
-                  No trait offers yet
-                </div>
+                <EmptyState type="traitOffers" compact />
               ) : (
                 traitOfferList.slice(0, 15).map((to, i) => (
                   <div
@@ -158,7 +154,7 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
                       </div>
                     </div>
                     <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--gold)" }}>
-                      <Eth size={10} /> {to.price.toFixed(4)}
+                      <Eth size={10} /> {to.price?.toFixed(4) ?? "\u2014"}
                     </div>
                   </div>
                 ))
@@ -176,6 +172,7 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
           wallet={wallet}
           onConnect={onConnect}
           addToast={addToast}
+          onSuccess={refreshOffers}
         />
       )}
     </div>

@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import Skeleton from "./Skeleton";
 import VirtualGalleryGrid from "./VirtualGalleryGrid";
 import FilterSidebar, { FilterPills, MobileFilterButton } from "./FilterSidebar";
 import { SORT_OPTIONS } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 // Debounce hook
 function useDebounce(value, delay = 300) {
@@ -14,7 +15,8 @@ function useDebounce(value, delay = 300) {
   return debounced;
 }
 
-export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, onFilter, onPick, traitFilters, activeFilters, sortBy, onSort, favorites, onToggleFavorite, cart, onAddToCart, listings, allTokens }) {
+export default memo(function Gallery({ tokens, loading, error, hasMore, onLoadMore, onFilter, onPick, traitFilters, activeFilters, sortBy, onSort, favorites, onToggleFavorite, cart, onAddToCart, listings, allTokens, totalSupply }) {
+  const collection = useActiveCollection();
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState("gallery");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -22,6 +24,14 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
   const [listedOnly, setListedOnly] = useState(false);
   const [priceRange, setPriceRange] = useState({ min: "", max: "" });
   const debouncedSearch = useDebounce(search, 250);
+
+  // Reset local filter/search state when collection changes
+  useEffect(() => {
+    setSearch("");
+    setListedOnly(false);
+    setPriceRange({ min: "", max: "" });
+    setMobileSidebarOpen(false);
+  }, [collection.slug]);
 
   // Client-side search + listed-only + price range filtering on loaded tokens (debounced)
   const displayed = useMemo(() => {
@@ -51,9 +61,10 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
     return result;
   }, [tokens, debouncedSearch, listedOnly, listings, priceRange]);
 
-  const hasActiveFilters = Object.keys(activeFilters).length > 0 || listedOnly || priceRange.min || priceRange.max;
+  const hasActiveFilters = Object.keys(activeFilters).length > 0 || listedOnly || priceRange.min || priceRange.max || !!debouncedSearch;
 
-  const totalTokens = allTokens?.length || tokens.length;
+  // Use actual collection supply for accurate rarity %; fall back to loaded count
+  const totalTokens = totalSupply || allTokens?.length || tokens.length;
 
   return (
     <section style={{ position: "relative", zIndex: 1, maxWidth: 1440, margin: "0 auto" }}>
@@ -94,7 +105,17 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
           ))}
         </div>
 
-        <div className="item-count">{displayed.length} items</div>
+        <div className="item-count">
+          {loading && tokens.length === 0
+            ? "Loading\u2026"
+            : hasActiveFilters
+              ? `${displayed.length.toLocaleString()} result${displayed.length !== 1 ? "s" : ""}${totalSupply ? ` of ${totalSupply.toLocaleString()} items` : ""}`
+              : hasMore && totalSupply
+                ? `${displayed.length.toLocaleString()} of ${totalSupply.toLocaleString()} items`
+                : hasMore
+                  ? `${displayed.length.toLocaleString()}+`
+                  : `${displayed.length.toLocaleString()} items`}
+        </div>
       </div>
 
       {/* Main layout: sidebar + content */}
@@ -145,7 +166,7 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
             activeFilters={activeFilters}
             onFilterChange={onFilter}
             listedOnly={listedOnly}
-            onToggleListedOnly={() => setListedOnly(false)}
+            onToggleListedOnly={() => setListedOnly((v) => !v)}
             priceRange={priceRange}
             onClearPrice={() => setPriceRange({ min: "", max: "" })}
           />
@@ -175,7 +196,23 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
           {/* Empty State */}
           {!loading && displayed.length === 0 && (
             <div className="empty-state">
-              {search ? "No results found." : hasActiveFilters ? "No NFTs match these filters." : "No tokens available."}
+              <div className="empty-state-icon">
+                {search ? "\uD83D\uDD0D" : hasActiveFilters ? "\uD83D\uDD27" : "\uD83D\uDDBC"}
+              </div>
+              <div className="empty-state-title">
+                {search
+                  ? "No Results Found"
+                  : hasActiveFilters
+                    ? `No ${collection.name} Match These Filters`
+                    : `No ${collection.name} Available`}
+              </div>
+              <div className="empty-state-text">
+                {search
+                  ? "Try a different search term or clear your filters."
+                  : hasActiveFilters
+                    ? "Try removing some filters or adjusting the price range."
+                    : "There are no tokens to display right now. Check back soon."}
+              </div>
             </div>
           )}
         </div>
@@ -192,4 +229,4 @@ export default function Gallery({ tokens, loading, error, hasMore, onLoadMore, o
       `}</style>
     </section>
   );
-}
+})
