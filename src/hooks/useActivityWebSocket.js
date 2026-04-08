@@ -2,7 +2,11 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { CONTRACT } from "../constants";
 
 const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
-const WS_URL = `wss://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`;
+const WS_URL = ALCHEMY_KEY === "demo" ? null : `wss://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`;
+
+function getWsUrl() {
+  return WS_URL;
+}
 
 // ERC-721 Transfer event topic: Transfer(address,address,uint256)
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -13,13 +17,18 @@ const MERGE_TIME = 1663224162000;
 function blockToTimestamp(blockHex) {
   if (!blockHex) return Date.now();
   const blockNumber = parseInt(blockHex, 16);
-  return MERGE_TIME + (blockNumber - MERGE_BLOCK) * 12060;
+  return MERGE_TIME + (blockNumber - MERGE_BLOCK) * 12000;
+}
+
+function cleanAddr(addr) {
+  if (!addr) return null;
+  // Remove zero-padding from 32-byte log topic to get 20-byte address
+  return "0x" + addr.slice(-40);
 }
 
 function shortenAddr(addr) {
-  if (!addr) return null;
-  // Remove zero-padding from 32-byte log topic to get 20-byte address
-  const clean = "0x" + addr.slice(-40);
+  const clean = cleanAddr(addr);
+  if (!clean) return null;
   return `${clean.slice(0, 6)}...${clean.slice(-4)}`;
 }
 
@@ -41,6 +50,8 @@ function parseTransferLog(log) {
     price: null,
     from: shortenAddr(from),
     to: shortenAddr(to),
+    fromFull: cleanAddr(from),
+    toFull: cleanAddr(to),
     time: blockToTimestamp(log.blockNumber),
     marketplace: null,
     hash: log.transactionHash,
@@ -50,7 +61,7 @@ function parseTransferLog(log) {
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 15000, 30000];
 
-export default function useActivityWebSocket() {
+export default function useActivityWebSocket(contractAddress = CONTRACT) {
   const [liveActivities, setLiveActivities] = useState([]);
   const [isWebSocketConnected, setIsWebSocketConnected] = useState(false);
   const wsRef = useRef(null);
@@ -59,17 +70,38 @@ export default function useActivityWebSocket() {
   const mountedRef = useRef(true);
   const subIdRef = useRef(null);
 
-  const connect = useCallback(() => {
+  // Use a ref so scheduleReconnect always calls the latest connect
+  // without creating a circular useCallback dependency.
+  const connectRef = useRef(null);
+
+  const scheduleReconnect = useCallback(() => {
     if (!mountedRef.current) return;
 
-    // Don't attempt WebSocket with demo key — it won't support subscriptions
-    if (ALCHEMY_KEY === "demo") {
-      console.info("useActivityWebSocket: Skipping WebSocket (demo API key)");
+    const attempt = reconnectAttemptRef.current;
+    const delay = RECONNECT_DELAYS[Math.min(attempt, RECONNECT_DELAYS.length - 1)];
+    reconnectAttemptRef.current = attempt + 1;
+
+    console.info(`useActivityWebSocket: Reconnecting in ${delay}ms (attempt ${attempt + 1})`);
+
+    reconnectTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) {
+        connectRef.current();
+      }
+    }, delay);
+  }, []);
+
+  const connect = useCallback(async () => {
+    if (!mountedRef.current) return;
+
+    const wsUrl = getWsUrl();
+    if (!wsUrl) {
+      console.info("useActivityWebSocket: Skipping WebSocket (no WS URL available)");
       return;
     }
+    if (!mountedRef.current) return;
 
     try {
-      const ws = new WebSocket(WS_URL);
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -80,7 +112,7 @@ export default function useActivityWebSocket() {
 
         reconnectAttemptRef.current = 0;
 
-        // Subscribe to Transfer events on the Nakamigos contract
+        // Subscribe to Transfer events on the collection contract
         const subscribeMsg = {
           jsonrpc: "2.0",
           id: 1,
@@ -88,7 +120,7 @@ export default function useActivityWebSocket() {
           params: [
             "logs",
             {
-              address: CONTRACT,
+              address: contractAddress,
               topics: [TRANSFER_TOPIC],
             },
           ],
@@ -157,26 +189,15 @@ export default function useActivityWebSocket() {
       console.warn("useActivityWebSocket: Failed to create WebSocket:", err);
       scheduleReconnect();
     }
-  }, []);
+  }, [contractAddress, scheduleReconnect]);
 
-  const scheduleReconnect = useCallback(() => {
-    if (!mountedRef.current) return;
-
-    const attempt = reconnectAttemptRef.current;
-    const delay = RECONNECT_DELAYS[Math.min(attempt, RECONNECT_DELAYS.length - 1)];
-    reconnectAttemptRef.current = attempt + 1;
-
-    console.info(`useActivityWebSocket: Reconnecting in ${delay}ms (attempt ${attempt + 1})`);
-
-    reconnectTimerRef.current = setTimeout(() => {
-      if (mountedRef.current) {
-        connect();
-      }
-    }, delay);
-  }, [connect]);
+  // Keep ref in sync so reconnect always uses the latest connect
+  connectRef.current = connect;
 
   useEffect(() => {
     mountedRef.current = true;
+    // Clear stale activities from previous collection before reconnecting
+    setLiveActivities([]);
     connect();
 
     return () => {
@@ -188,6 +209,29 @@ export default function useActivityWebSocket() {
       }
     };
   }, [connect]);
+
+  // Pause WebSocket when tab is hidden to save resources / API quota;
+  // reconnect when tab becomes visible again.
+  useEffect(() => {
+    function handleVisibility() {
+      if (document.hidden) {
+        // Tab hidden — close connection and stop reconnect attempts
+        clearTimeout(reconnectTimerRef.current);
+        if (wsRef.current) {
+          wsRef.current.close();
+          wsRef.current = null;
+        }
+        setIsWebSocketConnected(false);
+      } else if (mountedRef.current) {
+        // Tab visible again — reconnect immediately
+        reconnectAttemptRef.current = 0;
+        connectRef.current();
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
 
   return { liveActivities, isWebSocketConnected };
 }

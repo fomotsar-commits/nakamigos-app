@@ -7,27 +7,26 @@ import {
   toggleLike,
   subscribeToMessages,
 } from "../lib/supabase";
-import { HolderBadge, getHolderTier } from "../hooks/useHolderStatus.jsx";
-import { METADATA_BASE } from "../constants";
 
-const STORAGE_KEY = "nakamigos_chat";
+import { useActiveCollection } from "../contexts/CollectionContext";
+
 const MAX_CHARS = 280;
 const FEED_TABS = ["All", "Alpha", "Discussion"];
 
 /* ── localStorage helpers (fallback when Supabase is off) ────────── */
 
-function loadMessages() {
+function loadMessages(slug = "nakamigos") {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(`${slug}_chat`);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-function saveMessages(msgs) {
+function saveMessages(msgs, slug = "nakamigos") {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs));
+    localStorage.setItem(`${slug}_chat`, JSON.stringify(msgs));
   } catch {
     /* quota exceeded - silently fail */
   }
@@ -106,7 +105,7 @@ const styles = {
     borderBottom: "1px solid rgba(200,168,80,0.12)",
     fontFamily: "'Press Start 2P', monospace",
     fontSize: 13,
-    color: "#c8a850",
+    color: "var(--gold)",
     letterSpacing: 1,
     flexShrink: 0,
     display: "flex",
@@ -120,7 +119,7 @@ const styles = {
     padding: "3px 8px",
     borderRadius: 8,
     background: live ? "rgba(74,222,128,0.12)" : "var(--border)",
-    color: live ? "#4ade80" : "rgba(255,255,255,0.35)",
+    color: live ? "var(--green)" : "var(--text-faint)",
     border: live
       ? "1px solid rgba(74,222,128,0.25)"
       : "1px solid rgba(255,255,255,0.08)",
@@ -135,11 +134,11 @@ const styles = {
   filterTab: (active) => ({
     padding: "5px 14px",
     borderRadius: 20,
-    border: "1px solid " + (active ? "#c8a850" : "rgba(200,168,80,0.2)"),
+    border: "1px solid " + (active ? "var(--gold)" : "rgba(200,168,80,0.2)"),
     background: active
       ? "linear-gradient(135deg, rgba(200,168,80,0.25), rgba(200,168,80,0.10))"
       : "transparent",
-    color: active ? "#c8a850" : "rgba(255,255,255,0.45)",
+    color: active ? "var(--gold)" : "var(--text-faint)",
     fontSize: 11,
     fontWeight: 600,
     cursor: "pointer",
@@ -153,7 +152,7 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     gap: 10,
-    scrollBehavior: "smooth",
+    /* scrollBehavior omitted — smooth scroll causes jank with rapid message arrival */
   },
   bubble: (isOwn) => ({
     maxWidth: "85%",
@@ -179,12 +178,12 @@ const styles = {
   authorName: {
     fontSize: 11,
     fontWeight: 700,
-    color: "#c8a850",
+    color: "var(--gold)",
     letterSpacing: 0.3,
   },
   timestamp: {
     fontSize: 10,
-    color: "rgba(255,255,255,0.3)",
+    color: "var(--text-faint)",
   },
   tag: {
     fontSize: 9,
@@ -196,7 +195,7 @@ const styles = {
   },
   messageText: {
     fontSize: 13,
-    color: "rgba(255,255,255,0.85)",
+    color: "var(--text)",
     lineHeight: 1.5,
     wordBreak: "break-word",
   },
@@ -211,14 +210,14 @@ const styles = {
     border: "none",
     cursor: "pointer",
     fontSize: 14,
-    color: liked ? "#e74c6f" : "rgba(255,255,255,0.25)",
+    color: liked ? "var(--red)" : "var(--text-faint)",
     transition: "color 0.2s, transform 0.15s",
     padding: "2px 4px",
     lineHeight: 1,
   }),
   likeCount: {
     fontSize: 11,
-    color: "rgba(255,255,255,0.35)",
+    color: "var(--text-faint)",
   },
   inputArea: {
     padding: "12px 16px 16px",
@@ -234,7 +233,7 @@ const styles = {
     border: "1px solid rgba(200,168,80,0.15)",
     borderRadius: 12,
     padding: "10px 14px",
-    color: "rgba(255,255,255,0.9)",
+    color: "var(--text)",
     fontSize: 13,
     lineHeight: 1.5,
     outline: "none",
@@ -250,7 +249,7 @@ const styles = {
   },
   charCount: (over) => ({
     fontSize: 11,
-    color: over ? "#ef4444" : "rgba(255,255,255,0.3)",
+    color: over ? "var(--red)" : "var(--text-faint)",
     transition: "color 0.2s",
   }),
   sendBtn: (disabled) => ({
@@ -260,7 +259,7 @@ const styles = {
     background: disabled
       ? "rgba(200,168,80,0.12)"
       : "linear-gradient(135deg, #c8a850, #a08030)",
-    color: disabled ? "rgba(255,255,255,0.25)" : "#fff",
+    color: disabled ? "var(--text-faint)" : "var(--bg)",
     fontWeight: 700,
     fontSize: 12,
     cursor: disabled ? "not-allowed" : "pointer",
@@ -270,11 +269,11 @@ const styles = {
   connectPrompt: {
     textAlign: "center",
     padding: "16px 12px",
-    color: "rgba(255,255,255,0.4)",
+    color: "var(--text-muted)",
     fontSize: 13,
   },
   connectLink: {
-    color: "#c8a850",
+    color: "var(--gold)",
     cursor: "pointer",
     textDecoration: "underline",
     background: "none",
@@ -285,7 +284,7 @@ const styles = {
   empty: {
     textAlign: "center",
     padding: "40px 20px",
-    color: "rgba(255,255,255,0.25)",
+    color: "var(--text-faint)",
     fontSize: 13,
   },
   tokenBadge: {
@@ -300,8 +299,8 @@ const styles = {
 };
 
 const tagColors = {
-  Alpha: { bg: "rgba(74,222,128,0.12)", color: "#4ade80", border: "rgba(74,222,128,0.25)" },
-  Discussion: { bg: "rgba(129,140,248,0.12)", color: "#818cf8", border: "rgba(129,140,248,0.25)" },
+  Alpha: { bg: "rgba(74,222,128,0.12)", color: "var(--green)", border: "rgba(74,222,128,0.25)" },
+  Discussion: { bg: "rgba(129,140,248,0.12)", color: "var(--purple)", border: "rgba(129,140,248,0.25)" },
 };
 
 /* ── component ──────────────────────────────────────────────────── */
@@ -314,7 +313,7 @@ const REACTIONS = [
 ];
 
 /** Detect NFT references like #1234 and render as inline previews */
-function renderMessageText(text) {
+function renderMessageText(text, metadataBase, pixelated) {
   const parts = text.split(/(#\d{1,5})/g);
   return parts.map((part, i) => {
     const match = part.match(/^#(\d{1,5})$/);
@@ -324,15 +323,15 @@ function renderMessageText(text) {
         <span key={i} style={{
           display: "inline-flex", alignItems: "center", gap: 3,
           background: "rgba(200,168,80,0.1)", borderRadius: 4,
-          padding: "1px 6px", fontSize: 12, color: "#c8a850",
+          padding: "1px 6px", fontSize: 12, color: "var(--gold)",
           verticalAlign: "middle",
         }}>
-          <img
-            src={`${METADATA_BASE}/${tokenId}.png`}
+          {metadataBase && <img
+            src={`${metadataBase}/${tokenId}.png`}
             alt={`#${tokenId}`}
-            style={{ width: 16, height: 16, borderRadius: 2, imageRendering: "pixelated" }}
+            style={{ width: 16, height: 16, borderRadius: 2, imageRendering: pixelated ? "pixelated" : "auto" }}
             onError={(e) => { e.target.style.display = "none"; }}
-          />
+          />}
           #{tokenId}
         </span>
       );
@@ -341,7 +340,7 @@ function renderMessageText(text) {
     const mentionParts = part.split(/(@0x[a-fA-F0-9]{4,}|@\w+)/g);
     return mentionParts.map((mp, j) => {
       if (mp.startsWith("@")) {
-        return <span key={`${i}-${j}`} style={{ color: "#6fa8dc", fontWeight: 600 }}>{mp}</span>;
+        return <span key={`${i}-${j}`} style={{ color: "var(--naka-blue)", fontWeight: 600 }}>{mp}</span>;
       }
       return mp;
     });
@@ -349,8 +348,9 @@ function renderMessageText(text) {
 }
 
 export default function CommunityChat({ tokenId, wallet, onConnect, addToast, holderTier }) {
+  const collection = useActiveCollection();
   const [messages, setMessages] = useState(() =>
-    CHAT_ENABLED ? [] : loadMessages()
+    CHAT_ENABLED ? [] : loadMessages(collection.slug)
   );
   const [text, setText] = useState("");
   const [feedFilter, setFeedFilter] = useState("All");
@@ -361,13 +361,13 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
   useEffect(() => {
     if (!CHAT_ENABLED) return;
     let cancelled = false;
-    fetchMessages({ tokenId: isTokenMode ? tokenId : null }).then((msgs) => {
+    fetchMessages({ tokenId: isTokenMode ? tokenId : null, slug: collection.slug }).then((msgs) => {
       if (!cancelled) setMessages(msgs);
     });
     return () => {
       cancelled = true;
     };
-  }, [tokenId, isTokenMode]);
+  }, [tokenId, isTokenMode, collection.slug]);
 
   /* ── Real-time subscription (Supabase mode) ────────────────────── */
   useEffect(() => {
@@ -387,18 +387,19 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
       } else if (payload.eventType === "DELETE" && payload.old) {
         setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
       }
-    });
+    }, { slug: collection.slug });
 
     return () => sub.unsubscribe();
-  }, []);
+  }, [collection.slug]);
 
   /* ── Sync from localStorage on focus (local mode, other tabs) ─── */
   useEffect(() => {
     if (CHAT_ENABLED) return;
-    const onFocus = () => setMessages(loadMessages());
+    setMessages(loadMessages(collection.slug));
+    const onFocus = () => setMessages(loadMessages(collection.slug));
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  }, [collection.slug]);
 
   /* ── Scroll to bottom when messages change (only if already near bottom) */
   useEffect(() => {
@@ -452,6 +453,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
         author: wallet,
         text: trimmed,
         tokenId: isTokenMode ? tokenId : null,
+        slug: collection.slug,
       });
       if (msg) {
         // Optimistically add; realtime will deduplicate
@@ -461,7 +463,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
         setText("");
         if (addToast) addToast("Message sent!", "success");
       } else {
-        if (addToast) addToast("Failed to send message", "error");
+        if (addToast) addToast("Failed to send message. Please check your connection and try again.", "error");
       }
     } else {
       // localStorage fallback
@@ -475,11 +477,11 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
       };
       const next = [...messages, msg];
       setMessages(next);
-      saveMessages(next);
+      saveMessages(next, collection.slug);
       setText("");
       if (addToast) addToast("Message sent!", "success");
     }
-  }, [text, wallet, tokenId, isTokenMode, messages, addToast]);
+  }, [text, wallet, tokenId, isTokenMode, messages, addToast, collection.slug]);
 
   /* ── Like handler ──────────────────────────────────────────────── */
   const handleLike = useCallback(
@@ -490,7 +492,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
       }
 
       if (CHAT_ENABLED) {
-        const updated = await toggleLike({ messageId: msgId, wallet });
+        const updated = await toggleLike({ messageId: msgId, wallet, slug: collection.slug });
         if (updated) {
           setMessages((prev) =>
             prev.map((m) => (m.id === updated.id ? updated : m))
@@ -500,20 +502,20 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
         setMessages((prev) => {
           const next = prev.map((m) => {
             if (m.id !== msgId) return m;
-            const already = m.likes.includes(wallet);
+            const already = m.likes.some((w) => w.toLowerCase() === wallet.toLowerCase());
             return {
               ...m,
               likes: already
-                ? m.likes.filter((w) => w !== wallet)
+                ? m.likes.filter((w) => w.toLowerCase() !== wallet.toLowerCase())
                 : [...m.likes, wallet],
             };
           });
-          saveMessages(next);
+          saveMessages(next, collection.slug);
           return next;
         });
       }
     },
-    [wallet, addToast]
+    [wallet, addToast, collection.slug]
   );
 
   const handleKeyDown = (e) => {
@@ -532,7 +534,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
       {/* Header */}
       <div style={styles.header}>
         <span>
-          {isTokenMode ? `# Nakamigo ${tokenId}` : "Community Feed"}
+          {isTokenMode ? `# ${collection.name} ${tokenId}` : `${collection.name} Chat`}
         </span>
         <span style={styles.modeIndicator(CHAT_ENABLED)}>
           {CHAT_ENABLED ? "Live" : "Local mode"}
@@ -557,18 +559,28 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
       {/* Message list */}
       <div ref={listRef} style={styles.messageList}>
         {visibleMessages.length === 0 ? (
-          <div style={styles.empty}>
-            {isTokenMode
-              ? "No comments yet. Be the first!"
-              : feedFilter !== "All"
-              ? `No ${feedFilter.toLowerCase()} posts yet.`
-              : "No messages yet. Start the conversation!"}
+          <div className="empty-state" style={{ borderRadius: 12, background: "var(--surface-glass)", border: "1px solid var(--border)" }}>
+            <div className="empty-state-icon">{isTokenMode ? "\uD83D\uDCAC" : "\uD83D\uDDE8\uFE0F"}</div>
+            <div className="empty-state-title">
+              {isTokenMode
+                ? "No Comments Yet"
+                : feedFilter !== "All"
+                ? `No ${feedFilter} Posts`
+                : `Welcome to ${collection.name} Chat`}
+            </div>
+            <div className="empty-state-text">
+              {isTokenMode
+                ? "Be the first to leave a comment on this NFT."
+                : feedFilter !== "All"
+                ? `No ${feedFilter.toLowerCase()} posts have been shared yet.`
+                : `Be the first to start a conversation in the ${collection.name} community.`}
+            </div>
           </div>
         ) : (
           visibleMessages.map((msg) => {
             const isOwn =
               wallet && msg.author.toLowerCase() === wallet.toLowerCase();
-            const liked = wallet && msg.likes.includes(wallet);
+            const liked = wallet && msg.likes.some(l => l.toLowerCase() === wallet.toLowerCase());
             const tag = detectTag(msg.text);
 
             return (
@@ -577,7 +589,6 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
                   <span style={styles.authorName}>
                     {shortenAddress(msg.author)}
                   </span>
-                  <HolderBadge tier={msg._holderTier} size="small" />
                   <span style={styles.timestamp}>
                     {formatTimeAgo(msg.timestamp)}
                   </span>
@@ -597,17 +608,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
                     <span style={styles.tokenBadge}>#{msg.tokenId}</span>
                   )}
                 </div>
-                {/* Reply indicator */}
-                {msg.replyTo && (
-                  <div style={{
-                    fontSize: 10, color: "rgba(255,255,255,0.3)", marginBottom: 4,
-                    borderLeft: "2px solid rgba(200,168,80,0.3)", paddingLeft: 8,
-                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                  }}>
-                    Replying to {shortenAddress(msg.replyTo.author)}: {msg.replyTo.text?.slice(0, 60)}
-                  </div>
-                )}
-                <div style={styles.messageText}>{renderMessageText(msg.text)}</div>
+                <div style={styles.messageText}>{renderMessageText(msg.text, collection.metadataBase, collection.pixelated)}</div>
                 <div style={{ ...styles.likeRow, gap: 6 }}>
                   <button
                     style={styles.likeBtn(liked)}
@@ -657,15 +658,15 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
               style={{
                 ...styles.textarea,
                 borderColor: overLimit
-                  ? "#ef4444"
+                  ? "var(--red)"
                   : document.activeElement === document.querySelector("textarea")
                   ? "rgba(200,168,80,0.4)"
                   : "rgba(200,168,80,0.15)",
               }}
               placeholder={
                 isTokenMode
-                  ? "Comment on this Nakamigo... Reference NFTs with #1234"
-                  : "Share with the community... Use #alpha, #discussion, or @mention"
+                  ? `Comment on this ${collection.name}... Reference NFTs with #1234`
+                  : `Share with the ${collection.name} community... Use #alpha, #discussion, or @mention`
               }
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -694,11 +695,11 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
         ) : wallet && !holderTier ? (
           <div style={{ ...styles.connectPrompt, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
             <span style={{
-              fontSize: 9, fontFamily: "var(--mono)", color: "#d4a843",
+              fontSize: 9, fontFamily: "var(--mono)", color: "var(--gold)",
               background: "rgba(212,168,67,0.1)", border: "1px solid rgba(212,168,67,0.2)",
               borderRadius: 4, padding: "2px 8px", letterSpacing: "0.06em",
             }}>HOLDER EXCLUSIVE</span>
-            <span style={{ fontSize: 12 }}>Own a Nakamigos to post</span>
+            <span style={{ fontSize: 12 }}>Own a {collection.name} to post</span>
           </div>
         ) : (
           <div style={styles.connectPrompt}>

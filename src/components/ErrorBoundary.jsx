@@ -26,8 +26,8 @@ export default class ErrorBoundary extends React.Component {
 
     // Auto-reload on chunk load failures (stale deployment cache) — max 3 attempts
     if (isChunkLoadError(error)) {
-      const reloadKey = "nakamigos_chunk_reload";
-      const countKey = "nakamigos_chunk_reload_count";
+      const reloadKey = "app_chunk_reload";
+      const countKey = "app_chunk_reload_count";
       const lastReload = sessionStorage.getItem(reloadKey);
       const reloadCount = parseInt(sessionStorage.getItem(countKey) || "0", 10);
       const now = Date.now();
@@ -106,7 +106,7 @@ export default class ErrorBoundary extends React.Component {
               fontFamily: "var(--display, system-ui)",
               fontSize: 13,
               fontWeight: 700,
-              color: "#000",
+              color: "var(--bg)",
               background: "var(--gold, #d4a843)",
               border: "none",
               borderRadius: 8,
@@ -117,6 +117,30 @@ export default class ErrorBoundary extends React.Component {
           >
             {isChunk ? "Reload Page" : "Try Again"}
           </button>
+          {!isChunk && (
+            <button
+              onClick={() => {
+                this.setState({ hasError: false, error: null });
+                window.location.hash = "#/";
+                if (this.props.onReset) this.props.onReset();
+              }}
+              style={{
+                fontFamily: "var(--display, system-ui)",
+                fontSize: 13,
+                fontWeight: 700,
+                color: "var(--text-dim, #999)",
+                background: "transparent",
+                border: "1px solid var(--border, #333)",
+                borderRadius: 8,
+                padding: "10px 24px",
+                cursor: "pointer",
+                letterSpacing: "0.04em",
+                marginTop: 8,
+              }}
+            >
+              Go Home
+            </button>
+          )}
         </div>
       );
     }

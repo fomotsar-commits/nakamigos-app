@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { fetchWalletNfts, shortenAddress } from "../api";
 import { fetchMyListings, cancelOrder } from "../api-offers";
+import { formatPrice } from "../lib/formatPrice";
+import { exportCSV } from "../lib/csv";
 import { Eth } from "./Icons";
-import Card from "./Card";
+import AnimatedCard from "./AnimatedCard";
 import Skeleton from "./Skeleton";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 function timeLeft(expiry) {
   if (!expiry) return "";
@@ -15,7 +18,8 @@ function timeLeft(expiry) {
   return `${Math.floor(diff / 60000)}m left`;
 }
 
-export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
+export default function MyCollection({ wallet, onPick, onConnect, addToast, stats }) {
+  const collection = useActiveCollection();
   const [tokens, setTokens] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -23,6 +27,9 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
   const [listings, setListings] = useState([]);
   const [loadingListings, setLoadingListings] = useState(false);
   const [cancelling, setCancelling] = useState(null);
+  const [portfolioOpen, setPortfolioOpen] = useState(false);
+  // Monotonic counter to discard stale retry responses after collection switch
+  const retryGenRef = useRef(0);
 
   // Map of tokenId -> listing
   const listingMap = useMemo(() => {
@@ -31,13 +38,51 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
     return map;
   }, [listings]);
 
+  // Portfolio stats derived from tokens + floor price
+  const floorPrice = stats?.floor != null && isFinite(stats.floor) ? stats.floor : null;
+
+  const portfolioStats = useMemo(() => {
+    if (tokens.length === 0) return null;
+    const avgRank = tokens.reduce((s, n) => s + (n.rank || 0), 0) / tokens.length;
+    const rarest = tokens.reduce(
+      (best, n) => (!best || (n.rank && n.rank < best.rank)) ? n : best,
+      null,
+    );
+    return {
+      portfolioValue: floorPrice != null ? floorPrice * tokens.length : null,
+      avgRank: isFinite(avgRank) ? Math.round(avgRank) : null,
+      rarest,
+    };
+  }, [tokens, floorPrice]);
+
+  // CSV export
+  const handleExport = useCallback(() => {
+    if (!tokens.length) return;
+    const rows = tokens.map((n) => ({
+      Collection: collection.name,
+      "Token ID": n.id,
+      Name: n.name || `#${n.id}`,
+      Rank: n.rank || "N/A",
+      "Est. Value (ETH)": floorPrice != null ? floorPrice.toFixed(4) : "N/A",
+      Traits: (n.attributes || []).map((a) => `${a.key}: ${a.value}`).join(", "),
+    }));
+    exportCSV(rows, `${collection.slug}-portfolio`);
+    addToast?.("Portfolio exported as CSV", "success");
+  }, [tokens, collection.name, collection.slug, floorPrice, addToast]);
+
   useEffect(() => {
     if (!wallet) return;
     let mounted = true;
+    // Bump generation so any in-flight retry knows it's stale
+    retryGenRef.current += 1;
+    // Reset stale data from previous collection immediately
+    setTokens([]);
+    setTotalCount(0);
+    setListings([]);
     setLoading(true);
     setError(null);
 
-    fetchWalletNfts(wallet).then((data) => {
+    fetchWalletNfts(wallet, collection.contract, collection.metadataBase).then((data) => {
       if (!mounted) return;
       setTokens(data.tokens);
       setTotalCount(data.totalCount);
@@ -51,7 +96,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
 
     // Fetch active listings for this wallet
     setLoadingListings(true);
-    fetchMyListings(wallet).then((data) => {
+    fetchMyListings(wallet, collection.contract).then((data) => {
       if (!mounted) return;
       setListings(data);
       setLoadingListings(false);
@@ -61,7 +106,40 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
     });
 
     return () => { mounted = false; };
-  }, [wallet]);
+  }, [wallet, collection.contract, collection.metadataBase]);
+
+  const handleRetry = useCallback(() => {
+    if (!wallet) return;
+    // Capture current generation so we can discard results if collection switches mid-retry
+    const gen = ++retryGenRef.current;
+    // Clear stale data so the user sees skeleton loading during retry
+    setError(null);
+    setTokens([]);
+    setTotalCount(0);
+    setListings([]);
+    setLoading(true);
+    setLoadingListings(true);
+
+    fetchWalletNfts(wallet, collection.contract, collection.metadataBase).then((data) => {
+      if (retryGenRef.current !== gen) return; // stale -- collection switched
+      setTokens(data.tokens);
+      setTotalCount(data.totalCount);
+      setLoading(false);
+    }).catch(() => {
+      if (retryGenRef.current !== gen) return;
+      setError("Failed to load. Please try again.");
+      setLoading(false);
+    });
+
+    fetchMyListings(wallet, collection.contract).then((data) => {
+      if (retryGenRef.current !== gen) return;
+      setListings(data);
+      setLoadingListings(false);
+    }).catch(() => {
+      if (retryGenRef.current !== gen) return;
+      setLoadingListings(false);
+    });
+  }, [wallet, collection.contract, collection.metadataBase]);
 
   const handleCancelListing = useCallback(async (listing) => {
     setCancelling(listing.orderHash);
@@ -70,12 +148,12 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
     const result = await cancelOrder(listing);
 
     if (result.success) {
-      addToast?.(`Listing cancelled! tx: ${result.hash.slice(0, 10)}...`, "success");
+      addToast?.("Listing cancelled successfully!", "success");
       setListings((prev) => prev.filter((l) => l.orderHash !== listing.orderHash));
     } else if (result.error === "rejected") {
-      addToast?.("Transaction cancelled", "info");
+      addToast?.("Listing cancellation was declined in your wallet.", "info");
     } else {
-      addToast?.(result.message || "Failed to cancel listing", "error");
+      addToast?.("Failed to cancel listing. Please try again.", "error");
     }
     setCancelling(null);
   }, [addToast]);
@@ -83,11 +161,17 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
   if (!wallet) {
     return (
       <section className="my-collection-section">
-        <div className="my-collection-empty">
-          <div className="my-collection-empty-icon">N</div>
-          <h2>Connect Your Wallet</h2>
-          <p>Connect your wallet to view your Nakamigos collection.</p>
-          <button className="btn-primary" onClick={onConnect} style={{ marginTop: 16, padding: "12px 32px" }}>
+        <div className="wallet-connect-prompt">
+          <div className="wallet-connect-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+            </svg>
+          </div>
+          <h3 className="wallet-connect-title">Connect Your Wallet</h3>
+          <p className="wallet-connect-desc">
+            Connect your wallet to view, manage, and track your {collection.name} portfolio.
+          </p>
+          <button className="btn-primary wallet-connect-btn" onClick={onConnect}>
             Connect Wallet
           </button>
         </div>
@@ -100,26 +184,68 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
       <div className="my-collection-header">
         <div>
           <h2 style={{ fontFamily: "var(--serif)", fontSize: 28, fontWeight: 600, color: "var(--text)" }}>
-            My Collection
+            My NFTs
           </h2>
           <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 4 }}>
-            {shortenAddress(wallet)} {"\u00b7"} {totalCount} Nakamigos owned
+            {shortenAddress(wallet)} {"\u00b7"} {totalCount} {collection.name} owned
             {listings.length > 0 && (
-              <span style={{ color: "var(--naka-gold, #d4a843)", marginLeft: 8 }}>
+              <span style={{ color: "var(--gold)", marginLeft: 8 }}>
                 {"\u00b7"} {listings.length} listed
               </span>
             )}
           </div>
         </div>
-        {totalCount > 0 && (
-          <div className="my-collection-value">
-            <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)", letterSpacing: "0.08em" }}>COLLECTION</div>
-            <div style={{ fontFamily: "var(--display)", fontSize: 20, fontWeight: 700, color: "#c8a850" }}>
-              {totalCount} <span style={{ fontSize: 12, fontWeight: 400, color: "var(--text-dim)" }}>NFTs</span>
-            </div>
-          </div>
+        {tokens.length > 0 && (
+          <button
+            onClick={handleExport}
+            style={{
+              fontFamily: "var(--mono)", fontSize: 10, padding: "8px 16px",
+              borderRadius: 8, border: "1px solid var(--border)",
+              background: "var(--surface-glass)", color: "var(--text-dim)",
+              cursor: "pointer", letterSpacing: "0.04em",
+            }}
+          >
+            Export CSV
+          </button>
         )}
       </div>
+
+      {/* Stats Bar */}
+      {!loading && tokens.length > 0 && (
+        <div style={{
+          display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10,
+          margin: "0 32px 20px",
+        }}>
+          <div className="analytics-stat-card">
+            <div className="analytics-stat-label">NFTs OWNED</div>
+            <div className="analytics-stat-value" style={{ color: "var(--naka-blue)" }}>
+              {totalCount}
+            </div>
+          </div>
+          <div className="analytics-stat-card">
+            <div className="analytics-stat-label">EST. PORTFOLIO VALUE</div>
+            <div className="analytics-stat-value" style={{ color: "var(--gold)" }}>
+              {portfolioStats?.portfolioValue != null ? (
+                <><Eth size={14} /> {formatPrice(portfolioStats.portfolioValue)}</>
+              ) : "\u2014"}
+            </div>
+          </div>
+          <div className="analytics-stat-card">
+            <div className="analytics-stat-label">FLOOR PRICE</div>
+            <div className="analytics-stat-value" style={{ color: "var(--green)" }}>
+              {floorPrice != null ? (
+                <><Eth size={14} /> {formatPrice(floorPrice)}</>
+              ) : "\u2014"}
+            </div>
+          </div>
+          <div className="analytics-stat-card">
+            <div className="analytics-stat-label">AVG RANK</div>
+            <div className="analytics-stat-value" style={{ color: "var(--purple)" }}>
+              {portfolioStats?.avgRank != null ? `#${portfolioStats.avgRank}` : "\u2014"}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Active Listings Banner */}
       {listings.length > 0 && (
@@ -128,7 +254,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
           background: "rgba(212,168,67,0.06)", border: "1px solid rgba(212,168,67,0.15)",
           borderRadius: 10,
         }}>
-          <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--naka-gold, #d4a843)", letterSpacing: "0.06em", marginBottom: 10 }}>
+          <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--gold)", letterSpacing: "0.06em", marginBottom: 10 }}>
             ACTIVE LISTINGS
           </div>
           {listings.map((listing) => {
@@ -143,7 +269,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
                   {token?.name || `#${listing.tokenId}`}
                 </div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)", display: "flex", alignItems: "center", gap: 3 }}>
-                  <Eth size={10} /> {listing.price.toFixed(4)}
+                  <Eth size={10} /> {formatPrice(listing.price)}
                 </div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)" }}>
                   {timeLeft(listing.expiry)}
@@ -152,7 +278,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
                   onClick={() => handleCancelListing(listing)}
                   disabled={cancelling === listing.orderHash}
                   style={{
-                    fontFamily: "var(--mono)", fontSize: 9, color: "#f87171",
+                    fontFamily: "var(--mono)", fontSize: 9, color: "var(--red)",
                     background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)",
                     borderRadius: 5, padding: "5px 12px", cursor: "pointer", whiteSpace: "nowrap",
                   }}
@@ -168,7 +294,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
       {error && (
         <div className="error-banner" style={{ margin: "0 32px 16px" }}>
           <span>{error}</span>
-          <button onClick={() => { setError(null); setLoading(true); fetchWalletNfts(wallet).then((data) => { setTokens(data.tokens); setTotalCount(data.totalCount); setLoading(false); }).catch(() => { setError("Failed to load. Please try again."); setLoading(false); }); }}>Retry</button>
+          <button onClick={handleRetry}>Retry</button>
         </div>
       )}
 
@@ -180,13 +306,13 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
         <div className="my-collection-empty" style={{ paddingTop: 40 }}>
           <div className="my-collection-empty-icon">0</div>
           <h3 style={{ fontFamily: "var(--display)", fontSize: 16, color: "var(--text-dim)", fontWeight: 500 }}>
-            No Nakamigos Found
+            No {collection.name} Found
           </h3>
           <p style={{ fontFamily: "var(--display)", fontSize: 13, color: "var(--text-dim)", marginTop: 8 }}>
-            This wallet doesn't hold any Nakamigos NFTs.
+            This wallet doesn't hold any {collection.name} NFTs.
           </p>
           <a
-            href="https://opensea.io/collection/nakamigos"
+            href={`https://opensea.io/collection/${collection.openseaSlug || collection.slug}`}
             target="_blank"
             rel="noopener noreferrer"
             className="btn-secondary"
@@ -196,18 +322,92 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast }) {
           </a>
         </div>
       ) : (
-        <div className="gallery-grid gallery" style={{ padding: "0 32px 40px" }}>
-          {tokens.map((nft, i) => (
-            <Card
-              key={nft.id}
-              nft={nft}
-              idx={i}
-              onPick={onPick}
-              view="gallery"
-              listingPrice={listingMap.get(String(nft.id))?.price}
-            />
-          ))}
-        </div>
+        <>
+          <div className="gallery-grid gallery" style={{ padding: "0 32px 24px" }}>
+            {tokens.map((nft, i) => (
+              <AnimatedCard
+                key={nft.id}
+                nft={nft}
+                index={i}
+                onPick={onPick}
+                view="gallery"
+                listingPrice={listingMap.get(String(nft.id))?.price}
+              />
+            ))}
+          </div>
+
+          {/* Portfolio Stats expandable section */}
+          {portfolioStats && (
+            <div style={{ margin: "0 32px 40px" }}>
+              <button
+                onClick={() => setPortfolioOpen((o) => !o)}
+                style={{
+                  width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: "12px 16px", borderRadius: 10,
+                  border: "1px solid var(--border)", background: "var(--surface-glass)",
+                  cursor: "pointer", color: "var(--text)",
+                }}
+              >
+                <span style={{ fontFamily: "var(--mono)", fontSize: 11, letterSpacing: "0.06em" }}>
+                  PORTFOLIO STATS
+                </span>
+                <svg
+                  width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                  strokeLinecap="round" strokeLinejoin="round"
+                  style={{ transform: portfolioOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              {portfolioOpen && (
+                <div style={{
+                  padding: "16px", marginTop: -1,
+                  border: "1px solid var(--border)", borderTop: "none",
+                  borderRadius: "0 0 10px 10px", background: "var(--surface-glass)",
+                }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+                    {portfolioStats.rarest?.rank && (
+                      <div className="analytics-stat-card">
+                        <div className="analytics-stat-label">RAREST HELD</div>
+                        <div className="analytics-stat-value" style={{ color: "var(--yellow)" }}>
+                          #{portfolioStats.rarest.rank}
+                        </div>
+                        <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 2 }}>
+                          {portfolioStats.rarest.name || `#${portfolioStats.rarest.id}`}
+                        </div>
+                      </div>
+                    )}
+                    <div className="analytics-stat-card">
+                      <div className="analytics-stat-label">AVG RANK</div>
+                      <div className="analytics-stat-value" style={{ color: "var(--purple)" }}>
+                        {portfolioStats.avgRank != null ? `#${portfolioStats.avgRank}` : "\u2014"}
+                      </div>
+                    </div>
+                    <div className="analytics-stat-card">
+                      <div className="analytics-stat-label">TOTAL HELD</div>
+                      <div className="analytics-stat-value" style={{ color: "var(--naka-blue)" }}>
+                        {totalCount}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 16, display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      onClick={handleExport}
+                      style={{
+                        fontFamily: "var(--mono)", fontSize: 10, padding: "8px 20px",
+                        borderRadius: 8, border: "1px solid var(--border)",
+                        background: "var(--surface-glass)", color: "var(--text-dim)",
+                        cursor: "pointer", letterSpacing: "0.04em",
+                      }}
+                    >
+                      Export CSV
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );

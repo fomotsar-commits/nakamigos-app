@@ -30,22 +30,37 @@ function getColors() {
       meshBg: "radial-gradient(ellipse at 20% 30%, rgba(200,170,100,0.14) 0%, transparent 50%), radial-gradient(ellipse at 75% 70%, rgba(111,168,220,0.08) 0%, transparent 55%), radial-gradient(ellipse at 50% 50%, rgba(200,170,100,0.06) 0%, transparent 45%), radial-gradient(ellipse at 85% 15%, rgba(170,100,255,0.04) 0%, transparent 40%)",
     };
   }
-  // Midnight (default)
+  if (cl.includes("theme-midnight")) {
+    return {
+      accent1: "rgba(111, 168, 220, 0.08)",
+      accent2: "rgba(200, 170, 100, 0.06)",
+      accent3: "rgba(170, 68, 255, 0.06)",
+      orbColor: "rgba(111, 168, 220, 0.1)",
+      rayColor: "rgba(111, 168, 220, 0.03)",
+      gridColor: "rgba(255, 255, 255, 0.012)",
+      dustColor: "rgba(111, 168, 220, 0.3)",
+      artOpacity: 0.24,
+      noiseOpacity: 0.05,
+      goldGlow: false,
+      showStars: true,
+      showAurora: true,
+      showMoon: true,
+      meshBg: "radial-gradient(ellipse at 15% 50%, rgba(111,168,220,0.1) 0%, transparent 55%), radial-gradient(ellipse at 80% 25%, rgba(200,170,100,0.07) 0%, transparent 55%), radial-gradient(ellipse at 55% 80%, rgba(170,68,255,0.06) 0%, transparent 50%)",
+    };
+  }
+  // Default theme — neutral, balanced
   return {
-    accent1: "rgba(111, 168, 220, 0.08)",
-    accent2: "rgba(200, 170, 100, 0.06)",
-    accent3: "rgba(170, 68, 255, 0.06)",
-    orbColor: "rgba(111, 168, 220, 0.1)",
-    rayColor: "rgba(111, 168, 220, 0.03)",
-    gridColor: "rgba(255, 255, 255, 0.012)",
-    dustColor: "rgba(111, 168, 220, 0.3)",
-    artOpacity: 0.24,
-    noiseOpacity: 0.05,
+    accent1: "rgba(111, 168, 220, 0.06)",
+    accent2: "rgba(200, 170, 100, 0.05)",
+    accent3: "rgba(170, 68, 255, 0.04)",
+    orbColor: "rgba(150, 150, 170, 0.08)",
+    rayColor: "rgba(150, 150, 170, 0.025)",
+    gridColor: "rgba(255, 255, 255, 0.01)",
+    dustColor: "rgba(180, 180, 200, 0.25)",
+    artOpacity: 0.2,
+    noiseOpacity: 0.04,
     goldGlow: false,
-    showStars: true,
-    showAurora: true,
-    showMoon: true,
-    meshBg: "radial-gradient(ellipse at 15% 50%, rgba(111,168,220,0.1) 0%, transparent 55%), radial-gradient(ellipse at 80% 25%, rgba(200,170,100,0.07) 0%, transparent 55%), radial-gradient(ellipse at 55% 80%, rgba(170,68,255,0.06) 0%, transparent 50%)",
+    meshBg: "radial-gradient(ellipse at 15% 50%, rgba(111,168,220,0.07) 0%, transparent 55%), radial-gradient(ellipse at 80% 25%, rgba(200,170,100,0.05) 0%, transparent 55%), radial-gradient(ellipse at 55% 80%, rgba(170,68,255,0.04) 0%, transparent 50%)",
   };
 }
 
@@ -318,6 +333,12 @@ function NoiseOverlay({ opacity }) {
       data[i + 3] = 20;
     }
     ctx.putImageData(imageData, 0, 0);
+
+    return () => {
+      // Dispose canvas context to free GPU memory
+      canvas.width = 0;
+      canvas.height = 0;
+    };
   }, []);
 
   return (
@@ -347,11 +368,25 @@ function Starfield() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const dpr = window.devicePixelRatio || 1;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    let w = window.innerWidth;
+    let h = window.innerHeight;
     canvas.width = w * dpr;
     canvas.height = h * dpr;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    function handleResize() {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Redistribute stars across new dimensions
+      for (const s of stars) {
+        s.x = Math.random() * w;
+        s.y = Math.random() * h;
+      }
+    }
+    window.addEventListener("resize", handleResize);
 
     // Generate stars with different layers
     const stars = [];
@@ -396,6 +431,7 @@ function Starfield() {
     // Shooting stars
     const shootingStars = [];
     let lastShootTime = 0;
+    let nextShootInterval = 3000 + Math.random() * 8000;
 
     let raf;
     let paused = false;
@@ -437,8 +473,9 @@ function Starfield() {
         }
       }
       // Shooting stars
-      if (t - lastShootTime > 3000 + Math.random() * 8000) {
+      if (t - lastShootTime > nextShootInterval) {
         lastShootTime = t;
+        nextShootInterval = 3000 + Math.random() * 8000;
         shootingStars.push({
           x: Math.random() * w * 0.8,
           y: Math.random() * h * 0.3,
@@ -477,6 +514,10 @@ function Starfield() {
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("resize", handleResize);
+      // Dispose canvas context to free GPU memory
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, []);
 

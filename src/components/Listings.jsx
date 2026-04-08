@@ -3,9 +3,13 @@ import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import SweepCalculator from "./SweepCalculator";
 import CollectionOffersPanel from "./CollectionOffersPanel";
+import OrderBookPanel from "./OrderBookPanel";
 import MakeOfferModal from "./MakeOfferModal";
-import { OPENSEA_ITEM, METADATA_BASE } from "../constants";
+import { OPENSEA_ITEM } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 import { fetchTokensByIds, fulfillSeaportOrder } from "../api";
+import { recordTransaction } from "../lib/transactions";
+import { fetchCollectionOffers } from "../api-offers";
 
 /* ── Sort helpers ── */
 const SORT_OPTIONS = [
@@ -13,6 +17,15 @@ const SORT_OPTIONS = [
   { id: "price-desc", label: "Price: High → Low" },
   { id: "rank-asc", label: "Rank: Best First" },
   { id: "rank-desc", label: "Rank: Highest #" },
+  { id: "id-asc", label: "Token ID: Low" },
+  { id: "id-desc", label: "Token ID: High" },
+];
+
+const SALE_SORT_OPTIONS = [
+  { id: "time-desc", label: "Most Recent" },
+  { id: "time-asc", label: "Oldest First" },
+  { id: "price-asc", label: "Price: Low → High" },
+  { id: "price-desc", label: "Price: High → Low" },
   { id: "id-asc", label: "Token ID: Low" },
   { id: "id-desc", label: "Token ID: High" },
 ];
@@ -25,9 +38,29 @@ function sortNfts(nfts, sortId) {
     case "price-desc":
       return sorted.sort((a, b) => (b.price || 0) - (a.price || 0));
     case "rank-asc":
-      return sorted.sort((a, b) => (a.rank || 99999) - (b.rank || 99999));
+      return sorted.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
     case "rank-desc":
-      return sorted.sort((a, b) => (b.rank || 0) - (a.rank || 0));
+      return sorted.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)).reverse();
+    case "id-asc":
+      return sorted.sort((a, b) => Number(a.id) - Number(b.id));
+    case "id-desc":
+      return sorted.sort((a, b) => Number(b.id) - Number(a.id));
+    default:
+      return sorted;
+  }
+}
+
+function sortSales(sales, sortId) {
+  const sorted = [...sales];
+  switch (sortId) {
+    case "time-desc":
+      return sorted.sort((a, b) => (b.time || 0) - (a.time || 0));
+    case "time-asc":
+      return sorted.sort((a, b) => (a.time || 0) - (b.time || 0));
+    case "price-asc":
+      return sorted.sort((a, b) => (a.salePrice || 0) - (b.salePrice || 0));
+    case "price-desc":
+      return sorted.sort((a, b) => (b.salePrice || 0) - (a.salePrice || 0));
     case "id-asc":
       return sorted.sort((a, b) => Number(a.id) - Number(b.id));
     case "id-desc":
@@ -116,9 +149,11 @@ function formatTimeAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, onPick, wallet, onConnect, addToast, onAddToCart, cart }) {
+export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, activitiesLoading, activitiesEmpty, onPick, wallet, onConnect, addToast, onAddToCart }) {
+  const collection = useActiveCollection();
   const [extraTokens, setExtraTokens] = useState([]);
   const [sortBy, setSortBy] = useState("price-asc");
+  const [saleSortBy, setSaleSortBy] = useState("time-desc");
   const [maxPrice, setMaxPrice] = useState("");
 
   // Batch selection state
@@ -132,26 +167,41 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
   }, []);
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
+  // Order book: fetch collection offers for bid side
+  const osSlug = collection.openseaSlug || collection.slug;
+  const [collectionOffers, setCollectionOffers] = useState([]);
+  useEffect(() => {
+    setCollectionOffers([]);
+    fetchCollectionOffers(osSlug).then(setCollectionOffers).catch(() => {});
+  }, [osSlug]);
+
   // Trait offer state
   const [traitOfferOpen, setTraitOfferOpen] = useState(false);
   const [traitCategory, setTraitCategory] = useState("");
   const [traitValue, setTraitValue] = useState("");
   const [showTraitOfferModal, setShowTraitOfferModal] = useState(null);
 
-  // Fetch metadata for listed tokens not in gallery data
+  // Fetch metadata for listed tokens AND recent sale tokens not in gallery data
   useEffect(() => {
-    if (!listings || listings.length === 0) return;
     const knownIds = new Set(tokens.map(t => String(t.id)));
-    const missingIds = listings
-      .map(l => String(l.tokenId))
-      .filter(id => !knownIds.has(id));
+
+    // Collect token IDs from listings
+    const listingIds = (listings || []).map(l => String(l.tokenId));
+
+    // Collect token IDs from recent sales (activities)
+    const saleIds = (activities || [])
+      .filter(a => a.type === "sale" && a.token?.id)
+      .map(a => String(a.token.id));
+
+    const allNeededIds = [...listingIds, ...saleIds];
+    const missingIds = allNeededIds.filter(id => !knownIds.has(id));
     const uniqueMissing = [...new Set(missingIds)];
     if (uniqueMissing.length === 0) return;
 
-    fetchTokensByIds(uniqueMissing).then(fetched => {
+    fetchTokensByIds(uniqueMissing, collection.contract, collection.metadataBase).then(fetched => {
       if (fetched.length > 0) setExtraTokens(fetched);
     });
-  }, [listings, tokens]);
+  }, [listings, activities, tokens, collection.contract, collection.metadataBase]);
 
   // Combined token lookup: gallery tokens + fetched extras
   const allTokens = useMemo(() => {
@@ -167,11 +217,14 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
 
     return listings.map(listing => {
       const token = allTokens.get(String(listing.tokenId));
+      const fallbackImg = collection.metadataBase
+        ? `${collection.metadataBase}/${listing.tokenId}.png`
+        : `https://nft-cdn.alchemy.com/eth-mainnet/${collection.contract}/${listing.tokenId}`;
       return {
         id: listing.tokenId,
-        name: token?.name || `Nakamigos #${listing.tokenId}`,
-        image: token?.image || `${METADATA_BASE}/${listing.tokenId}.png`,
-        imageLarge: token?.imageLarge || `${METADATA_BASE}/${listing.tokenId}.png`,
+        name: token?.name || `${collection.name} #${listing.tokenId}`,
+        image: token?.image || fallbackImg,
+        imageLarge: token?.imageLarge || fallbackImg,
         attributes: token?.attributes || [],
         rank: token?.rank || null,
         price: listing.price,
@@ -186,7 +239,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
         protocolAddress: listing.protocolAddress,
       };
     });
-  }, [listings, allTokens]);
+  }, [listings, allTokens, collection]);
 
   // Recent sales for fallback display (deduplicated by token ID, most recent sale per token)
   const recentSales = useMemo(() => {
@@ -201,12 +254,15 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       })
       .slice(0, 24)
       .map(a => {
-        const token = tokens.find(t => String(t.id) === String(a.token.id));
+        const token = allTokens.get(String(a.token.id));
+        const fallbackImg = collection.metadataBase
+          ? `${collection.metadataBase}/${a.token.id}.png`
+          : `https://nft-cdn.alchemy.com/eth-mainnet/${collection.contract}/${a.token.id}`;
         return {
           id: a.token.id,
-          name: token?.name || `Nakamigos ${a.token.name || "#" + a.token.id}`,
-          image: token?.image || `${METADATA_BASE}/${a.token.id}.png`,
-          imageLarge: token?.imageLarge || `${METADATA_BASE}/${a.token.id}.png`,
+          name: token?.name || `${collection.name} ${a.token.name || "#" + a.token.id}`,
+          image: token?.image || fallbackImg,
+          imageLarge: token?.imageLarge || token?.image || fallbackImg,
           attributes: token?.attributes || [],
           rank: token?.rank || null,
           salePrice: a.price,
@@ -216,7 +272,13 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           marketplace: a.marketplace,
         };
       });
-  }, [activities, tokens]);
+  }, [activities, allTokens, collection]);
+
+  // Sorted recent sales
+  const displaySales = useMemo(() => {
+    if (!recentSales || recentSales.length === 0) return [];
+    return sortSales(recentSales, saleSortBy);
+  }, [recentSales, saleSortBy]);
 
   // Sorted + filtered listings
   const displayNfts = useMemo(() => {
@@ -232,6 +294,20 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
 
   const [buying, setBuying] = useState(null); // tokenId being purchased
 
+  // Reset local state when collection changes to prevent stale data bleed
+  useEffect(() => {
+    setExtraTokens([]);
+    setSortBy("price-asc");
+    setSaleSortBy("time-desc");
+    setMaxPrice("");
+    setSelectedIds(new Set());
+    setTraitOfferOpen(false);
+    setTraitCategory("");
+    setTraitValue("");
+    setShowTraitOfferModal(null);
+    setBuying(null);
+  }, [collection.slug]);
+
   const handleBuy = useCallback(async (nft, e) => {
     e.stopPropagation();
     if (!wallet) {
@@ -239,25 +315,27 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       return;
     }
     if (!nft.orderHash) {
-      window.open(OPENSEA_ITEM(nft.id), "_blank", "noopener,noreferrer");
+      window.open(OPENSEA_ITEM(nft.id, collection.contract), "_blank", "noopener,noreferrer");
       return;
     }
     setBuying(nft.id);
-    addToast?.(`Purchasing Nakamigos #${nft.id}...`, "info");
+    addToast?.(`Purchasing ${collection.name} #${nft.id} for ${nft.price?.toFixed(4) ?? "?"} ETH...`, "info");
 
     const result = await fulfillSeaportOrder(nft);
 
     if (result.success) {
-      addToast?.(`Success! Bought #${nft.id} — tx: ${result.hash.slice(0, 10)}...`, "success");
+      recordTransaction({ type: "buy", nft, price: nft.price, hash: result.hash, wallet, slug: collection.slug });
+      addToast?.(`Successfully purchased ${collection.name} #${nft.id}!`, "success");
     } else if (result.error === "rejected") {
       addToast?.("Transaction cancelled", "info");
     } else if (result.error === "insufficient") {
       addToast?.("Insufficient ETH balance", "error");
     } else {
-      addToast?.(result.message || "Purchase failed", "error");
+      const detail = result.message || "Unknown error";
+      addToast?.(`Failed to buy #${nft.id}: ${detail}`, "error");
     }
     setBuying(null);
-  }, [wallet, onConnect, addToast]);
+  }, [wallet, onConnect, addToast, collection]);
 
   const hasRealListings = listedNfts.length > 0;
   const hasRecentSales = recentSales.length > 0;
@@ -280,7 +358,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       if (!t.attributes) continue;
       for (const attr of t.attributes) {
         const traitKey = attr.key || attr.trait_type;
-        if (!traitKey || !attr.value) continue;
+        if (!traitKey || attr.value == null || attr.value === "") continue;
         if (!catMap[traitKey]) catMap[traitKey] = new Set();
         catMap[traitKey].add(attr.value);
       }
@@ -313,8 +391,8 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       <div className="listings-title">FLOOR & LISTINGS</div>
       <div className="listings-subtitle">
         {hasRealListings
-          ? `${listedNfts.length} Nakamigos currently listed for sale across marketplaces.`
-          : "Live floor price and recent market activity for Nakamigos."}
+          ? `${listedNfts.length} ${collection.name} currently listed for sale across marketplaces.`
+          : `Live floor price and recent market activity for ${collection.name}.`}
       </div>
 
       {/* Stats Row */}
@@ -356,7 +434,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
         <div className="listings-stat-card">
           <div className="listings-stat-label">SUPPLY</div>
           <div className="listings-stat-value" style={{ color: "var(--text)" }}>
-            {stats?.supply?.toLocaleString() || "20,000"}
+            {stats?.supply?.toLocaleString() || "\u2014"}
           </div>
         </div>
         {hasRecentSales && !hasRealListings && (
@@ -368,6 +446,9 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           </div>
         )}
       </div>
+
+      {/* Order Book Depth */}
+      <OrderBookPanel listings={listings} collectionOffers={collectionOffers} floorPrice={stats?.floor} />
 
       {/* Collection & Trait Offers */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 0 }}>
@@ -447,8 +528,10 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
         </div>
       </div>
 
-      {/* Loading state with skeleton cards */}
-      {listingsLoading && !hasRealListings && (
+      {/* Loading state with skeleton cards — show while listings load,
+          or while activities load when listings are empty (so we don't flash
+          the empty state before recent sales have a chance to appear) */}
+      {!hasRealListings && !hasRecentSales && (listingsLoading || activitiesLoading) && (
         <>
           <div style={{
             padding: "12px 18px", borderRadius: 10, marginBottom: 20,
@@ -456,7 +539,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
             fontFamily: "var(--mono)", fontSize: 11, color: "var(--naka-blue)",
             display: "flex", alignItems: "center", gap: 8,
           }}>
-            <span className="pulse-dot" /> Fetching live listings from marketplaces...
+            <span className="pulse-dot" /> {listingsLoading ? "Fetching live listings from marketplaces..." : "Loading recent market activity..."}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 20 }}>
             {Array.from({ length: 8 }, (_, i) => (
@@ -485,23 +568,33 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
         </div>
       )}
 
-      {/* Fallback state — show recent sales or marketplace links */}
-      {!listingsLoading && !hasRealListings && (
+      {/* Fallback state — no active listings or API error (wait for activities too) */}
+      {!listingsLoading && !activitiesLoading && !hasRealListings && (
         <div style={{
           padding: "12px 18px", borderRadius: 10, marginBottom: 20,
-          background: "rgba(111, 168, 220, 0.04)", border: "1px solid rgba(111, 168, 220, 0.08)",
-          fontFamily: "var(--mono)", fontSize: 11, color: "var(--naka-blue)",
+          background: listingsSource === "opensea"
+            ? "rgba(74, 222, 128, 0.04)"
+            : "rgba(111, 168, 220, 0.04)",
+          border: listingsSource === "opensea"
+            ? "1px solid rgba(74, 222, 128, 0.1)"
+            : "1px solid rgba(111, 168, 220, 0.08)",
+          fontFamily: "var(--mono)", fontSize: 11,
+          color: listingsSource === "opensea" ? "var(--text-dim)" : "var(--naka-blue)",
           display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
         }}>
-          <span style={{ fontSize: 14 }}>{"\u2139"}</span>
+          <span style={{ fontSize: 14 }}>{listingsSource === "opensea" ? "\uD83D\uDCC9" : "\u2139"}</span>
           <span>
-            {hasRecentSales
-              ? "Live listing data requires API configuration. Showing recent sales from the blockchain below."
-              : "Listing data temporarily unavailable."
+            {listingsSource === "opensea"
+              ? `No active listings for ${collection.name} right now.${hasRecentSales ? " Showing recent sales below." : ""}`
+              : listingsError
+                ? `Listing data for ${collection.name} temporarily unavailable.${hasRecentSales ? " Showing recent sales below." : ""}`
+                : hasRecentSales
+                  ? `Showing recent ${collection.name} sales from the blockchain below.`
+                  : `Listing data for ${collection.name} temporarily unavailable.`
             }
           </span>
           <span style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
-            <a href="https://opensea.io/collection/nakamigos" target="_blank" rel="noopener noreferrer"
+            <a href={`https://opensea.io/collection/${osSlug}`} target="_blank" rel="noopener noreferrer"
               style={{ color: "var(--naka-blue)", textDecoration: "underline", fontSize: 11 }}>
               Browse on OpenSea
             </a>
@@ -576,24 +669,76 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       )}
 
       {/* Main content: grid + sweep calculator sidebar */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 24, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: hasRealListings ? "1fr 320px" : "1fr", gap: 24, alignItems: "start" }}>
         <div>
-          {/* Section label when showing recent sales */}
+          {/* Section label + sort controls when showing recent sales */}
           {!hasRealListings && hasRecentSales && (
             <div style={{
-              fontFamily: "var(--pixel)", fontSize: 9, color: "var(--text-dim)",
-              letterSpacing: "0.08em", marginBottom: 12, paddingLeft: 2,
+              display: "flex", alignItems: "center", justifyContent: "space-between",
+              marginBottom: 12, paddingLeft: 2, flexWrap: "wrap", gap: 8,
             }}>
-              RECENT SALES
+              <div style={{
+                fontFamily: "var(--pixel)", fontSize: 9, color: "var(--text-dim)",
+                letterSpacing: "0.08em",
+              }}>
+                RECENT SALES ({displaySales.length})
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <label style={{
+                  fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)",
+                  letterSpacing: "0.08em",
+                }}>
+                  SORT
+                </label>
+                <select
+                  value={saleSortBy}
+                  onChange={e => setSaleSortBy(e.target.value)}
+                  style={{
+                    fontFamily: "var(--mono)", fontSize: 11,
+                    background: "var(--surface)", color: "var(--text)",
+                    border: "1px solid var(--border)", borderRadius: 8,
+                    padding: "6px 10px", cursor: "pointer", outline: "none",
+                  }}
+                >
+                  {SALE_SORT_OPTIONS.map(o => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Empty state — no listings and no recent sales (wait for both to finish) */}
+          {!listingsLoading && !activitiesLoading && !hasRealListings && !hasRecentSales && (
+            <div className="empty-state" style={{ borderRadius: 16, background: "var(--surface-glass)", border: "1px solid var(--border)", backdropFilter: "var(--glass-blur)" }}>
+              <div className="empty-state-icon">{"\uD83D\uDCC9"}</div>
+              <div className="empty-state-title">
+                {activitiesEmpty ? "No Recent Sales" : "No Listings Available"}
+              </div>
+              <div className="empty-state-text">
+                {activitiesEmpty
+                  ? `No recorded sales found for ${collection.name}. This collection may have low trading volume or trades may occur on unlisted marketplaces.`
+                  : `There are currently no active listings for ${collection.name}. Check back soon or browse on OpenSea.`
+                }
+              </div>
+              <a
+                href={`https://opensea.io/collection/${osSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary"
+                style={{ display: "inline-block", fontSize: 11, padding: "10px 24px", textDecoration: "none", marginTop: 20 }}
+              >
+                View on OpenSea
+              </a>
             </div>
           )}
 
           {/* Listings Grid */}
-          <div className="listings-grid">
-            {(hasRealListings ? displayNfts : hasRecentSales ? recentSales : tokens.slice(0, 24)).map((nft, idx) => {
+          <div className="listings-grid" style={(!hasRealListings && !hasRecentSales) ? { display: "none" } : undefined}>
+            {(hasRealListings ? displayNfts : hasRecentSales ? displaySales : tokens.slice(0, 24)).map((nft, idx) => {
               const isSelected = selectedIds.has(nft.id);
               return (
-              <div key={`${nft.id}-${idx}`} className="listing-card" onClick={() => onPick(nft)} style={isSelected ? { border: "2px solid var(--naka-blue)" } : undefined}>
+              <div key={`${nft.id}-${idx}`} className="listing-card" onClick={() => onPick(nft)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(nft); } }} role="button" tabIndex={0} aria-label={`${nft.name}${nft.price ? `, ${nft.price} ETH` : ""}`} style={isSelected ? { border: "2px solid var(--naka-blue)" } : undefined}>
                 <div className="listing-card-image">
                   <NftImage nft={nft} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   {nft.rank && <div className="listing-card-rank">#{nft.rank}</div>}
@@ -662,7 +807,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
                       </button>
                     ) : (
                       <a
-                        href={OPENSEA_ITEM(nft.id)}
+                        href={OPENSEA_ITEM(nft.id, collection.contract)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="listing-btn-buy"
@@ -679,10 +824,12 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           </div>
         </div>
 
-        {/* Sweep Calculator Sidebar */}
-        <div>
-          <SweepCalculator stats={stats} listings={hasRealListings ? listedNfts : null} wallet={wallet} onConnect={onConnect} addToast={addToast} />
-        </div>
+        {/* Sweep Calculator Sidebar — only shown when there are active listings */}
+        {hasRealListings && (
+          <div>
+            <SweepCalculator stats={stats} listings={listedNfts} wallet={wallet} onConnect={onConnect} addToast={addToast} />
+          </div>
+        )}
       </div>
       {/* Sticky batch selection bar */}
       {selectedIds.size > 0 && (
@@ -702,7 +849,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           <span style={{
             fontFamily: "var(--mono)", fontSize: 12, color: "var(--gold)",
           }}>
-            <Eth size={12} /> {selectionTotal.toFixed(4)} ETH total
+            <Eth size={12} /> {selectionTotal.toFixed(4)} total
           </span>
           <button
             onClick={() => {

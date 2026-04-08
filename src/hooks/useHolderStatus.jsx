@@ -4,18 +4,23 @@
  */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { fetchWalletNfts } from "../api";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-const CACHE_KEY = "nakamigos_holder_cache";
+const CACHE_PREFIX = "holder_cache_";
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-function loadCache() {
+function loadCache(contract) {
   try {
-    return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}");
+    const key = CACHE_PREFIX + (contract || "default").toLowerCase();
+    return JSON.parse(localStorage.getItem(key) || "{}");
   } catch { return {}; }
 }
 
-function saveCache(cache) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch { /* quota */ }
+function saveCache(cache, contract) {
+  try {
+    const key = CACHE_PREFIX + (contract || "default").toLowerCase();
+    localStorage.setItem(key, JSON.stringify(cache));
+  } catch { /* quota */ }
 }
 
 export function getHolderTier(count) {
@@ -39,15 +44,28 @@ export function holderTierColor(tier) {
   return "var(--text-dim)";
 }
 
-export default function useHolderStatus(address) {
+export default function useHolderStatus(address, contract) {
   const [tier, setTier] = useState(null);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(false);
-  const cacheRef = useRef(loadCache());
+  const cacheRef = useRef(loadCache(contract));
+  const generationRef = useRef(0);
+
+  // Reset state when contract changes so stale tier from a previous
+  // collection is never shown while the new fetch is in-flight.
+  useEffect(() => {
+    generationRef.current++;
+    setTier(null);
+    setCount(0);
+    cacheRef.current = loadCache(contract);
+  }, [contract]);
 
   const check = useCallback(async (addr) => {
     if (!addr) { setTier(null); setCount(0); return; }
     const lower = addr.toLowerCase();
+
+    // Reload cache for current contract
+    cacheRef.current = loadCache(contract);
 
     // Check cache
     const cached = cacheRef.current[lower];
@@ -57,26 +75,32 @@ export default function useHolderStatus(address) {
       return;
     }
 
+    // Capture generation so we can discard stale results
+    const gen = generationRef.current;
+
     setLoading(true);
     try {
-      const data = await fetchWalletNfts(addr);
+      const data = await fetchWalletNfts(addr, contract);
+      // Discard result if contract/address changed while fetching
+      if (gen !== generationRef.current) return;
       const c = data.totalCount || 0;
       setCount(c);
       setTier(getHolderTier(c));
 
       // Cache result
       cacheRef.current[lower] = { count: c, ts: Date.now() };
-      saveCache(cacheRef.current);
+      saveCache(cacheRef.current, contract);
     } catch {
+      if (gen !== generationRef.current) return;
       // On error, use cached if available
       if (cached) {
         setCount(cached.count);
         setTier(getHolderTier(cached.count));
       }
     } finally {
-      setLoading(false);
+      if (gen === generationRef.current) setLoading(false);
     }
-  }, []);
+  }, [contract]);
 
   useEffect(() => { check(address); }, [address, check]);
 
@@ -86,12 +110,14 @@ export default function useHolderStatus(address) {
 /**
  * Inline badge component for holder status.
  */
-export function HolderBadge({ tier, size = "small" }) {
+export function HolderBadge({ tier, size = "small", collectionName }) {
+  const collection = useActiveCollection();
   if (!tier) return null;
 
   const label = holderTierLabel(tier);
   const color = holderTierColor(tier);
   const isSmall = size === "small";
+  const name = collectionName || collection?.name || "this collection";
 
   const icons = {
     whale: "\uD83D\uDC0B",
@@ -101,7 +127,7 @@ export function HolderBadge({ tier, size = "small" }) {
 
   return (
     <span
-      title={`${label} — Verified Nakamigos holder`}
+      title={`${label} — Verified ${name} holder`}
       style={{
         display: "inline-flex",
         alignItems: "center",

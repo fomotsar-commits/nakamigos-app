@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const W = 1200, H = 630;
-const GOLD = "#c8a850";
+const GOLD = "var(--gold)";
 const BG_START = "#0a0014";
 const BG_END = "#0f1923";
 
-function drawCard(ctx, img, nft) {
+function drawCard(ctx, img, nft, collection) {
   // Background gradient
   const grad = ctx.createLinearGradient(0, 0, W, H);
   grad.addColorStop(0, BG_START);
@@ -35,16 +36,16 @@ function drawCard(ctx, img, nft) {
   const rx = imgX + imgSize + 50;
   const rw = W - rx - 40;
 
-  // "NAKAMIGOS" pixel header
+  // Collection name pixel header
   const pixelFont = "'Press Start 2P', monospace";
   ctx.font = `20px ${pixelFont}`;
   ctx.fillStyle = GOLD;
-  ctx.fillText("NAKAMIGOS", rx, 80);
+  ctx.fillText(collection.name.toUpperCase(), rx, 80);
 
   // NFT name
   ctx.font = "bold 36px 'Inter', Arial, sans-serif";
   ctx.fillStyle = "#ffffff";
-  const name = nft.name || `Nakamigos #${nft.id}`;
+  const name = nft.name || `${collection.name} #${nft.id}`;
   ctx.fillText(name, rx, 135, rw);
 
   // Rank badge
@@ -53,8 +54,11 @@ function drawCard(ctx, img, nft) {
     const rankText = `RANK #${nft.rank}`;
     ctx.font = `bold 16px ${pixelFont}`;
     const tw = ctx.measureText(rankText).width + 28;
-    const badgeColor = nft.rank <= 100 ? GOLD : nft.rank <= 500 ? "#4a7fff" : "#333a48";
-    const textColor = nft.rank <= 100 ? "#0a0014" : "#ffffff";
+    const supply = collection.supply || 10000;
+    const goldThreshold = Math.ceil(supply * 0.005);   // top 0.5%
+    const blueThreshold = Math.ceil(supply * 0.025);   // top 2.5%
+    const badgeColor = nft.rank <= goldThreshold ? GOLD : nft.rank <= blueThreshold ? "#4a7fff" : "#333a48";
+    const textColor = nft.rank <= goldThreshold ? "#0a0014" : "#ffffff";
     roundRect(ctx, rx, badgeY - 20, tw, 32, 6, badgeColor);
     ctx.fillStyle = textColor;
     ctx.fillText(rankText, rx + 14, badgeY + 3);
@@ -98,7 +102,7 @@ function drawCard(ctx, img, nft) {
   ctx.font = "13px 'Inter', Arial, sans-serif";
   ctx.fillStyle = "rgba(200,168,80,0.7)";
   ctx.textAlign = "center";
-  ctx.fillText("nakamigos.gallery", W / 2, H - 12);
+  ctx.fillText(`${collection.slug}.gallery`, W / 2, H - 12);
   ctx.textAlign = "left";
 }
 
@@ -119,7 +123,9 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 export default function ShareCard({ nft, onClose }) {
+  const collection = useActiveCollection();
   const canvasRef = useRef(null);
+  const modalRef = useRef(null);
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -133,17 +139,32 @@ export default function ShareCard({ nft, onClose }) {
 
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => { drawCard(ctx, img, nft); setPreview(canvas.toDataURL("image/png")); setLoading(false); };
-    img.onerror = () => { drawCard(ctx, null, nft); setPreview(canvas.toDataURL("image/png")); setLoading(false); };
+    img.onload = () => { drawCard(ctx, img, nft, collection); setPreview(canvas.toDataURL("image/png")); setLoading(false); };
+    img.onerror = () => { drawCard(ctx, null, nft, collection); setPreview(canvas.toDataURL("image/png")); setLoading(false); };
     img.src = nft.image;
-  }, [nft]);
+  }, [nft, collection]);
 
   useEffect(() => { render(); }, [render]);
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); return; }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
+    };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
   }, [onClose]);
 
@@ -153,14 +174,14 @@ export default function ShareCard({ nft, onClose }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `nakamigos-${nft.id}.png`;
+      a.download = `${collection.slug}-${nft.id}.png`;
       a.click();
       URL.revokeObjectURL(url);
     }, "image/png");
   };
 
   const handleTwitter = () => {
-    const name = nft.name || `Nakamigos #${nft.id}`;
+    const name = nft.name || `${collection.name} #${nft.id}`;
     const rankPart = nft.rank ? ` (Rank #${nft.rank})` : "";
     const text = encodeURIComponent(`Check out my ${name}${rankPart} \u{1F3AE}`);
     window.open(`https://twitter.com/intent/tweet?text=${text}`, "_blank");
@@ -182,11 +203,11 @@ export default function ShareCard({ nft, onClose }) {
   };
 
   return (
-    <div style={overlay} onClick={onClose}>
-      <div style={panel} onClick={(e) => e.stopPropagation()}>
+    <div style={overlay} onClick={onClose} role="dialog" aria-modal="true" aria-label="Share Card">
+      <div ref={modalRef} style={panel} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <span style={{ color: GOLD, fontFamily: "'Press Start 2P', monospace", fontSize: 12 }}>SHARE CARD</span>
-          <button onClick={onClose} style={{ background: "none", border: "none", color: "#fff", fontSize: 22, cursor: "pointer", padding: 4 }}>&times;</button>
+          <button onClick={onClose} aria-label="Close modal" style={{ background: "none", border: "none", color: "#fff", fontSize: 22, cursor: "pointer", padding: 4 }}>&times;</button>
         </div>
 
         <canvas ref={canvasRef} style={{ display: "none" }} />

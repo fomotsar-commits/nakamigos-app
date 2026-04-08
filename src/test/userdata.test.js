@@ -106,7 +106,7 @@ describe("getProfile", () => {
   });
 
   it("returns null when no cached profile exists", async () => {
-    expect(await getProfile("0xABC123")).toBeNull();
+    expect(await getProfile("0xABC123", "nakamigos")).toBeNull();
   });
 
   it("returns cached profile after saveProfile", async () => {
@@ -114,9 +114,9 @@ describe("getProfile", () => {
       displayName: "TestUser",
       bio: "Hello world",
       twitter: "testuser",
-    });
+    }, "nakamigos");
 
-    const profile = await getProfile("0xabc123");
+    const profile = await getProfile("0xabc123", "nakamigos");
     expect(profile).not.toBeNull();
     expect(profile.displayName).toBe("TestUser");
     expect(profile.bio).toBe("Hello world");
@@ -124,20 +124,20 @@ describe("getProfile", () => {
   });
 
   it("lowercases wallet address in cache key", async () => {
-    await saveProfile("0xABCDEF", { displayName: "Test", bio: "", twitter: "" });
+    await saveProfile("0xABCDEF", { displayName: "Test", bio: "", twitter: "" }, "nakamigos");
     // Should find with different casing
-    const profile = await getProfile("0xabcdef");
+    const profile = await getProfile("0xabcdef", "nakamigos");
     expect(profile.displayName).toBe("Test");
   });
 });
 
 describe("saveProfile", () => {
   it("returns false for null wallet", async () => {
-    expect(await saveProfile(null, { displayName: "x" })).toBe(false);
+    expect(await saveProfile(null, { displayName: "x" }, "nakamigos")).toBe(false);
   });
 
   it("returns true on successful save", async () => {
-    const result = await saveProfile("0xABC", { displayName: "Test", bio: "Bio", twitter: "tw" });
+    const result = await saveProfile("0xABC", { displayName: "Test", bio: "Bio", twitter: "tw" }, "nakamigos");
     expect(result).toBe(true);
   });
 
@@ -147,8 +147,8 @@ describe("saveProfile", () => {
       "0xabc": { wallet: "0xabc", displayName: "Old", avatarUrl: "https://example.com/img.png" },
     });
 
-    await saveProfile("0xABC", { displayName: "New", bio: "Bio", twitter: "" });
-    const profile = await getProfile("0xabc");
+    await saveProfile("0xABC", { displayName: "New", bio: "Bio", twitter: "" }, "nakamigos");
+    const profile = await getProfile("0xabc", "nakamigos");
     expect(profile.displayName).toBe("New");
     expect(profile.avatarUrl).toBe("https://example.com/img.png");
   });
@@ -158,11 +158,11 @@ describe("saveProfile", () => {
 
 describe("castVote", () => {
   it("returns false for null wallet", async () => {
-    expect(await castVote(null, "123")).toBe(false);
+    expect(await castVote(null, "123", "nakamigos")).toBe(false);
   });
 
   it("stores vote in localStorage and returns true", async () => {
-    const result = await castVote("0xABC", "42");
+    const result = await castVote("0xABC", "42", "nakamigos");
     expect(result).toBe(true);
 
     const stored = JSON.parse(storage.nakamigos_votes);
@@ -171,8 +171,8 @@ describe("castVote", () => {
   });
 
   it("overwrites previous vote for same wallet", async () => {
-    await castVote("0xABC", "42");
-    await castVote("0xABC", "99");
+    await castVote("0xABC", "42", "nakamigos");
+    await castVote("0xABC", "99", "nakamigos");
 
     const stored = JSON.parse(storage.nakamigos_votes);
     expect(stored["0xabc"].tokenId).toBe("99");
@@ -181,15 +181,15 @@ describe("castVote", () => {
 
 describe("getWeekVotes", () => {
   it("returns empty object when no votes exist", async () => {
-    expect(await getWeekVotes()).toEqual({});
+    expect(await getWeekVotes(undefined, "nakamigos")).toEqual({});
   });
 
   it("tallies votes for the current week", async () => {
-    await castVote("0xAAA", "10");
-    await castVote("0xBBB", "10");
-    await castVote("0xCCC", "20");
+    await castVote("0xAAA", "10", "nakamigos");
+    await castVote("0xBBB", "10", "nakamigos");
+    await castVote("0xCCC", "20", "nakamigos");
 
-    const tally = await getWeekVotes();
+    const tally = await getWeekVotes(undefined, "nakamigos");
     expect(tally["10"]).toBe(2);
     expect(tally["20"]).toBe(1);
   });
@@ -197,22 +197,22 @@ describe("getWeekVotes", () => {
 
 describe("getUserVote", () => {
   it("returns null for null wallet", async () => {
-    expect(await getUserVote(null)).toBeNull();
+    expect(await getUserVote(null, undefined, "nakamigos")).toBeNull();
   });
 
   it("returns null when user has not voted", async () => {
-    expect(await getUserVote("0xABC")).toBeNull();
+    expect(await getUserVote("0xABC", undefined, "nakamigos")).toBeNull();
   });
 
   it("returns the token ID the user voted for", async () => {
-    await castVote("0xABC", "42");
-    const vote = await getUserVote("0xABC");
+    await castVote("0xABC", "42", "nakamigos");
+    const vote = await getUserVote("0xABC", undefined, "nakamigos");
     expect(vote).toBe("42");
   });
 
   it("returns null for a different week", async () => {
-    await castVote("0xABC", "42");
-    const vote = await getUserVote("0xABC", "1999-W01");
+    await castVote("0xABC", "42", "nakamigos");
+    const vote = await getUserVote("0xABC", "1999-W01", "nakamigos");
     expect(vote).toBeNull();
   });
 });

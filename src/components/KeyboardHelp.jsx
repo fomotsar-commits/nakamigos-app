@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useCallback } from "react";
 
 const SHORTCUTS = [
   ["Navigation", [
@@ -6,11 +6,11 @@ const SHORTCUTS = [
     ["Enter", "Open selected item"],
     ["Escape", "Close modal / deselect"],
     ["g", "Go to Gallery"],
-    ["1–9, 0", "Switch tabs"],
+    ["1\u20139, 0", "Switch tabs"],
   ]],
   ["Actions", [
-    ["f", "Toggle favorite"],
-    ["c", "Add to cart"],
+    ["f", "Toggle favorite (focused card)"],
+    ["c", "Add to cart (focused card)"],
     ["s or /", "Focus search"],
     ["m", "Toggle sound"],
     ["?", "Toggle this help"],
@@ -20,7 +20,7 @@ const SHORTCUTS = [
 const overlayStyle = {
   position: "fixed",
   inset: 0,
-  zIndex: 10000,
+  zIndex: 10200,
   background: "rgba(0,0,0,0.75)",
   backdropFilter: "blur(12px)",
   display: "flex",
@@ -86,21 +86,67 @@ const descStyle = {
 };
 
 export default function KeyboardHelp({ onClose }) {
+  const panelRef = useRef(null);
+  const closeButtonRef = useRef(null);
+
+  // Focus the close button on mount for screen readers
   useEffect(() => {
-    const handle = (e) => {
-      if (e.key === "Escape" || e.key === "?") {
-        e.preventDefault();
-        onClose();
+    closeButtonRef.current?.focus();
+  }, []);
+
+  // Focus trap: keep Tab cycling within the modal
+  const handleKeyDown = useCallback((e) => {
+    if (e.key === "Escape" || e.key === "?") {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+
+    if (e.key === "Tab") {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = panel.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])');
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
-    };
-    window.addEventListener("keydown", handle);
-    return () => window.removeEventListener("keydown", handle);
+    }
   }, [onClose]);
 
+  useEffect(() => {
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleKeyDown]);
+
   return (
-    <div style={overlayStyle} onClick={onClose}>
-      <div style={panelStyle} onClick={(e) => e.stopPropagation()}>
-        <div style={titleStyle}>KEYBOARD SHORTCUTS</div>
+    <div style={overlayStyle} onClick={onClose} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <div ref={panelRef} style={panelStyle} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <div style={titleStyle}>KEYBOARD SHORTCUTS</div>
+          <button
+            ref={closeButtonRef}
+            onClick={onClose}
+            aria-label="Close keyboard shortcuts"
+            style={{
+              background: "none", border: "1px solid var(--border, #333)",
+              borderRadius: 6, color: "var(--text-muted, #888)", cursor: "pointer",
+              fontSize: 14, width: 28, height: 28, display: "flex",
+              alignItems: "center", justifyContent: "center",
+            }}
+          >
+            {"\u2715"}
+          </button>
+        </div>
         {SHORTCUTS.map(([section, keys]) => (
           <div key={section}>
             <div style={sectionStyle}>{section}</div>

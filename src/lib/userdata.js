@@ -21,8 +21,9 @@
  *   CREATE TABLE user_favorites (
  *     wallet text NOT NULL,
  *     token_id text NOT NULL,
+ *     collection_slug text NOT NULL DEFAULT 'nakamigos',
  *     created_at timestamptz DEFAULT now(),
- *     PRIMARY KEY (wallet, token_id)
+ *     PRIMARY KEY (wallet, token_id, collection_slug)
  *   );
  *
  *   ALTER TABLE user_favorites ENABLE ROW LEVEL SECURITY;
@@ -33,9 +34,11 @@
  *   CREATE TABLE user_watchlist (
  *     wallet text NOT NULL,
  *     token_id text NOT NULL,
+ *     collection_slug text NOT NULL DEFAULT 'nakamigos',
  *     target_price numeric,
+ *     note text,
  *     created_at timestamptz DEFAULT now(),
- *     PRIMARY KEY (wallet, token_id)
+ *     PRIMARY KEY (wallet, token_id, collection_slug)
  *   );
  *
  *   ALTER TABLE user_watchlist ENABLE ROW LEVEL SECURITY;
@@ -64,22 +67,24 @@ const SYNC_ENABLED = CHAT_ENABLED; // reuse same Supabase credentials
 
 // ── Profiles ────────────────────────────────────────────────────────
 
-const PROFILE_CACHE_KEY = "nakamigos_profiles";
-
-function loadProfileCache() {
-  try { return JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || "{}"); } catch { return {}; }
+function profileCacheKey(slug) {
+  return `${slug || "default"}_profiles`;
 }
 
-function saveProfileCache(cache) {
-  try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(cache)); } catch { /* quota */ }
+function loadProfileCache(slug) {
+  try { return JSON.parse(localStorage.getItem(profileCacheKey(slug)) || "{}"); } catch { return {}; }
 }
 
-export async function getProfile(wallet) {
+function saveProfileCache(cache, slug) {
+  try { localStorage.setItem(profileCacheKey(slug), JSON.stringify(cache)); } catch { /* quota */ }
+}
+
+export async function getProfile(wallet, slug) {
   if (!wallet) return null;
   const lower = wallet.toLowerCase();
 
   if (!SYNC_ENABLED) {
-    const cache = loadProfileCache();
+    const cache = loadProfileCache(slug);
     return cache[lower] || null;
   }
 
@@ -88,9 +93,14 @@ export async function getProfile(wallet) {
       .from("user_profiles")
       .select("*")
       .eq("wallet", lower)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) return null;
+    if (error) {
+      console.error("[userdata] getProfile error:", error.message);
+      const cache = loadProfileCache(slug);
+      return cache[lower] || null;
+    }
+    if (!data) return null;
     const profile = {
       wallet: data.wallet,
       displayName: data.display_name,
@@ -100,27 +110,27 @@ export async function getProfile(wallet) {
     };
 
     // Cache locally
-    const cache = loadProfileCache();
+    const cache = loadProfileCache(slug);
     cache[lower] = profile;
-    saveProfileCache(cache);
+    saveProfileCache(cache, slug);
 
     return profile;
   } catch {
-    const cache = loadProfileCache();
+    const cache = loadProfileCache(slug);
     return cache[lower] || null;
   }
 }
 
-export async function saveProfile(wallet, { displayName, bio, twitter }) {
+export async function saveProfile(wallet, { displayName, bio, twitter }, slug) {
   if (!wallet) return false;
   const lower = wallet.toLowerCase();
 
   const profile = { wallet: lower, displayName, bio, twitter };
 
   // Always save locally -- preserve existing cache fields like avatarUrl
-  const cache = loadProfileCache();
+  const cache = loadProfileCache(slug);
   cache[lower] = { ...cache[lower], ...profile };
-  saveProfileCache(cache);
+  saveProfileCache(cache, slug);
 
   if (!SYNC_ENABLED) return true;
 
@@ -135,6 +145,7 @@ export async function saveProfile(wallet, { displayName, bio, twitter }) {
         updated_at: new Date().toISOString(),
       });
 
+    if (error) console.error("[userdata] saveProfile error:", error.message);
     return !error;
   } catch {
     return false;
@@ -143,7 +154,7 @@ export async function saveProfile(wallet, { displayName, bio, twitter }) {
 
 // ── Favorites ────────────────────────────────────────────────────────
 
-export async function syncFavorites(wallet, localIds) {
+export async function syncFavorites(wallet, localIds, collectionSlug = "nakamigos") {
   if (!SYNC_ENABLED || !wallet) return localIds;
   const lower = wallet.toLowerCase();
 
@@ -151,7 +162,8 @@ export async function syncFavorites(wallet, localIds) {
     const { data } = await supabase
       .from("user_favorites")
       .select("token_id")
-      .eq("wallet", lower);
+      .eq("wallet", lower)
+      .eq("collection_slug", collectionSlug);
 
     const remoteIds = (data || []).map(r => r.token_id);
     const merged = [...new Set([...localIds, ...remoteIds])];
@@ -161,7 +173,7 @@ export async function syncFavorites(wallet, localIds) {
     if (localOnly.length > 0) {
       await supabase
         .from("user_favorites")
-        .upsert(localOnly.map(id => ({ wallet: lower, token_id: id })));
+        .upsert(localOnly.map(id => ({ wallet: lower, token_id: id, collection_slug: collectionSlug })));
     }
 
     return merged;
@@ -170,54 +182,90 @@ export async function syncFavorites(wallet, localIds) {
   }
 }
 
-export async function addFavoriteRemote(wallet, tokenId) {
+export async function addFavoriteRemote(wallet, tokenId, collectionSlug = "nakamigos") {
   if (!SYNC_ENABLED || !wallet) return;
   try {
-    await supabase.from("user_favorites").upsert({ wallet: wallet.toLowerCase(), token_id: tokenId });
+    await supabase.from("user_favorites").upsert({ wallet: wallet.toLowerCase(), token_id: tokenId, collection_slug: collectionSlug });
   } catch { /* silent */ }
 }
 
-export async function removeFavoriteRemote(wallet, tokenId) {
+export async function removeFavoriteRemote(wallet, tokenId, collectionSlug = "nakamigos") {
   if (!SYNC_ENABLED || !wallet) return;
   try {
-    await supabase.from("user_favorites").delete().eq("wallet", wallet.toLowerCase()).eq("token_id", tokenId);
+    await supabase.from("user_favorites").delete().eq("wallet", wallet.toLowerCase()).eq("token_id", tokenId).eq("collection_slug", collectionSlug);
   } catch { /* silent */ }
 }
 
 // ── Watchlist ────────────────────────────────────────────────────────
 
-export async function syncWatchlist(wallet, localIds) {
-  if (!SYNC_ENABLED || !wallet) return localIds;
+export async function syncWatchlist(wallet, localItems, collectionSlug = "nakamigos") {
+  if (!SYNC_ENABLED || !wallet) return localItems;
   const lower = wallet.toLowerCase();
 
   try {
     const { data } = await supabase
       .from("user_watchlist")
-      .select("token_id")
-      .eq("wallet", lower);
+      .select("token_id, target_price, note")
+      .eq("wallet", lower)
+      .eq("collection_slug", collectionSlug);
 
-    const remoteIds = (data || []).map(r => r.token_id);
-    return [...new Set([...localIds, ...remoteIds])];
+    const remoteMap = new Map((data || []).map(r => [r.token_id, r]));
+    const localMap = new Map(localItems.map(item => [String(item.id), item]));
+
+    // Merge: local items take precedence, but add remote-only items
+    const mergedIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
+    const merged = [];
+    for (const id of mergedIds) {
+      const local = localMap.get(id);
+      const remote = remoteMap.get(id);
+      merged.push({
+        id: local?.id ?? id,
+        addedAt: local?.addedAt ?? Date.now(),
+        targetPrice: local?.targetPrice ?? remote?.target_price ?? null,
+        note: local?.note ?? remote?.note ?? "",
+      });
+    }
+
+    // Push any local-only items to remote
+    const localOnly = [...localMap.keys()].filter(id => !remoteMap.has(id));
+    if (localOnly.length > 0) {
+      await supabase
+        .from("user_watchlist")
+        .upsert(localOnly.map(id => {
+          const item = localMap.get(id);
+          return {
+            wallet: lower,
+            token_id: id,
+            collection_slug: collectionSlug,
+            target_price: item?.targetPrice || null,
+            note: item?.note || null,
+          };
+        }));
+    }
+
+    return merged;
   } catch {
-    return localIds;
+    return localItems;
   }
 }
 
-export async function addWatchlistRemote(wallet, tokenId, targetPrice) {
+export async function addWatchlistRemote(wallet, tokenId, { targetPrice, note } = {}, collectionSlug = "nakamigos") {
   if (!SYNC_ENABLED || !wallet) return;
   try {
     await supabase.from("user_watchlist").upsert({
       wallet: wallet.toLowerCase(),
-      token_id: tokenId,
+      token_id: String(tokenId),
       target_price: targetPrice || null,
+      note: note || null,
+      collection_slug: collectionSlug,
     });
   } catch { /* silent */ }
 }
 
-export async function removeWatchlistRemote(wallet, tokenId) {
+export async function removeWatchlistRemote(wallet, tokenId, collectionSlug = "nakamigos") {
   if (!SYNC_ENABLED || !wallet) return;
   try {
-    await supabase.from("user_watchlist").delete().eq("wallet", wallet.toLowerCase()).eq("token_id", tokenId);
+    await supabase.from("user_watchlist").delete().eq("wallet", wallet.toLowerCase()).eq("token_id", tokenId).eq("collection_slug", collectionSlug);
   } catch { /* silent */ }
 }
 
@@ -235,16 +283,17 @@ export function getCurrentWeek() {
   return `${d.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
 }
 
-export async function castVote(wallet, tokenId) {
+export async function castVote(wallet, tokenId, slug) {
   if (!wallet) return false;
   const week = getCurrentWeek();
+  const votesKey = `${slug || "default"}_votes`;
 
   if (!SYNC_ENABLED) {
     // localStorage fallback
     try {
-      const votes = JSON.parse(localStorage.getItem("nakamigos_votes") || "{}");
+      const votes = JSON.parse(localStorage.getItem(votesKey) || "{}");
       votes[wallet.toLowerCase()] = { tokenId, week };
-      localStorage.setItem("nakamigos_votes", JSON.stringify(votes));
+      localStorage.setItem(votesKey, JSON.stringify(votes));
       return true;
     } catch { return false; }
   }
@@ -259,12 +308,13 @@ export async function castVote(wallet, tokenId) {
   }
 }
 
-export async function getWeekVotes(week) {
+export async function getWeekVotes(week, slug) {
   if (!week) week = getCurrentWeek();
+  const votesKey = `${slug || "default"}_votes`;
 
   if (!SYNC_ENABLED) {
     try {
-      const votes = JSON.parse(localStorage.getItem("nakamigos_votes") || "{}");
+      const votes = JSON.parse(localStorage.getItem(votesKey) || "{}");
       const weekVotes = {};
       for (const [, v] of Object.entries(votes)) {
         if (v.week === week) {
@@ -291,25 +341,30 @@ export async function getWeekVotes(week) {
   }
 }
 
-export async function getUserVote(wallet, week) {
+export async function getUserVote(wallet, week, slug) {
   if (!wallet) return null;
   if (!week) week = getCurrentWeek();
+  const votesKey = `${slug || "default"}_votes`;
 
   if (!SYNC_ENABLED) {
     try {
-      const votes = JSON.parse(localStorage.getItem("nakamigos_votes") || "{}");
+      const votes = JSON.parse(localStorage.getItem(votesKey) || "{}");
       const v = votes[wallet.toLowerCase()];
       return v?.week === week ? v.tokenId : null;
     } catch { return null; }
   }
 
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("votes")
       .select("token_id")
       .eq("wallet", wallet.toLowerCase())
       .eq("week", week)
-      .single();
+      .maybeSingle();
+    if (error) {
+      console.error("[userdata] getUserVote error:", error.message);
+      return null;
+    }
     return data?.token_id || null;
   } catch {
     return null;
@@ -318,17 +373,19 @@ export async function getUserVote(wallet, week) {
 
 // ── Trade Offers ────────────────────────────────────────────────────
 
-const TRADES_CACHE_KEY = "nakamigos_trades";
-
-function loadTradesCache() {
-  try { return JSON.parse(localStorage.getItem(TRADES_CACHE_KEY) || "[]"); } catch { return []; }
+function tradesCacheKey(slug) {
+  return `${slug || "default"}_trades`;
 }
 
-function saveTradesCache(trades) {
-  try { localStorage.setItem(TRADES_CACHE_KEY, JSON.stringify(trades)); } catch { /* quota */ }
+function loadTradesCache(slug) {
+  try { return JSON.parse(localStorage.getItem(tradesCacheKey(slug)) || "[]"); } catch { return []; }
 }
 
-export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toWallet, ethOffered, ethRequested, orderData, signature }) {
+function saveTradesCache(trades, slug) {
+  try { localStorage.setItem(tradesCacheKey(slug), JSON.stringify(trades)); } catch { /* quota */ }
+}
+
+export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toWallet, ethOffered, ethRequested, orderData, signature }, slug) {
   if (!fromWallet) return null;
   const lower = fromWallet.toLowerCase();
 
@@ -347,9 +404,9 @@ export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toW
   };
 
   if (!SYNC_ENABLED) {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     trades.push(trade);
-    saveTradesCache(trades);
+    saveTradesCache(trades, slug);
     return trade;
   }
 
@@ -365,6 +422,7 @@ export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toW
         eth_requested: ethRequested || 0,
         order_data: orderData || null,
         signature: signature || null,
+        collection_slug: slug || "nakamigos",
       })
       .select()
       .single();
@@ -373,19 +431,19 @@ export async function createTradeOffer(fromWallet, { fromTokenId, toTokenId, toW
     return data;
   } catch {
     // Fallback to local
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     trades.push(trade);
-    saveTradesCache(trades);
+    saveTradesCache(trades, slug);
     return trade;
   }
 }
 
-export async function getIncomingTrades(wallet) {
+export async function getIncomingTrades(wallet, slug) {
   if (!wallet) return [];
   const lower = wallet.toLowerCase();
 
   if (!SYNC_ENABLED) {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     return trades.filter(t => t.to_wallet === lower && t.status === "pending");
   }
 
@@ -394,23 +452,24 @@ export async function getIncomingTrades(wallet) {
       .from("trade_offers")
       .select("*")
       .eq("to_wallet", lower)
+      .eq("collection_slug", slug || "nakamigos")
       .eq("status", "pending")
       .order("created_at", { ascending: false });
 
     if (error) throw error;
     return data || [];
   } catch {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     return trades.filter(t => t.to_wallet === lower && t.status === "pending");
   }
 }
 
-export async function getOutgoingTrades(wallet) {
+export async function getOutgoingTrades(wallet, slug) {
   if (!wallet) return [];
   const lower = wallet.toLowerCase();
 
   if (!SYNC_ENABLED) {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     return trades.filter(t => t.from_wallet === lower);
   }
 
@@ -419,25 +478,26 @@ export async function getOutgoingTrades(wallet) {
       .from("trade_offers")
       .select("*")
       .eq("from_wallet", lower)
+      .eq("collection_slug", slug || "nakamigos")
       .order("created_at", { ascending: false });
 
     if (error) throw error;
     return data || [];
   } catch {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     return trades.filter(t => t.from_wallet === lower);
   }
 }
 
-export async function updateTradeStatus(tradeId, status) {
+export async function updateTradeStatus(tradeId, status, slug) {
   if (!tradeId) return false;
 
   if (!SYNC_ENABLED) {
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     const idx = trades.findIndex(t => t.id === tradeId);
     if (idx >= 0) {
       trades[idx].status = status;
-      saveTradesCache(trades);
+      saveTradesCache(trades, slug);
     }
     return true;
   }
@@ -452,11 +512,11 @@ export async function updateTradeStatus(tradeId, status) {
     return true;
   } catch {
     // Fallback to local
-    const trades = loadTradesCache();
+    const trades = loadTradesCache(slug);
     const idx = trades.findIndex(t => t.id === tradeId);
     if (idx >= 0) {
       trades[idx].status = status;
-      saveTradesCache(trades);
+      saveTradesCache(trades, slug);
     }
     return false;
   }

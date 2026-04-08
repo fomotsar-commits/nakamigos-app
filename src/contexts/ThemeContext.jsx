@@ -4,6 +4,23 @@ const STORAGE_KEY = "nakamigos_theme";
 
 const themes = [
   {
+    id: "default",
+    label: "Default",
+    vars: {
+      "--bg": "#09090b",
+      "--surface": "#101012",
+      "--surface-glass": "rgba(16, 16, 18, 0.6)",
+      "--surface-hover": "#151517",
+      "--border": "rgba(255, 255, 255, 0.04)",
+      "--border-gold": "rgba(200, 170, 100, 0.08)",
+      "--text": "#e5e5e5",
+      "--text-dim": "#888",
+      "--text-muted": "#6b6b6b",
+      "--text-faint": "#555",
+      "--card": "#131315",
+    },
+  },
+  {
     id: "midnight",
     label: "Midnight",
     vars: {
@@ -18,8 +35,16 @@ const themes = [
       "--text-muted": "#3a4558",
       "--text-faint": "#2a3345",
       "--card": "#0a0b14",
-      "--card-hover": "#0f1018",
-      "--modal-bg": "rgba(4, 5, 12, 0.92)",
+      "--gold": "#4fc3f7",
+      "--gold-dim": "#39a0d4",
+      "--gold-glow": "rgba(79, 195, 247, 0.25)",
+      "--naka-blue": "#81d4fa",
+      "--naka-sky": "#b3e5fc",
+      "--naka-glow": "rgba(79, 195, 247, 0.2)",
+      "--green": "#4ade80",
+      "--red": "#ff6b6b",
+      "--yellow": "#fdd835",
+      "--purple": "#b388ff",
     },
   },
   {
@@ -37,8 +62,6 @@ const themes = [
       "--text-muted": "#5a5040",
       "--text-faint": "#3a3228",
       "--card": "#0d1220",
-      "--card-hover": "#121830",
-      "--modal-bg": "rgba(10, 14, 26, 0.92)",
     },
   },
 ];
@@ -55,8 +78,10 @@ function getInitialTheme() {
     // localStorage unavailable
   }
 
-  return "midnight";
+  return "default";
 }
+
+const THEME_BG = { default: "#09090b", midnight: "#070810", sovereign: "#0a0e1a" };
 
 function applyTheme(themeId) {
   const themeDef = themes.find((t) => t.id === themeId);
@@ -70,6 +95,15 @@ function applyTheme(themeId) {
   // Remove all theme classes, then add the active one
   themeIds.forEach((id) => document.body.classList.remove(`theme-${id}`));
   document.body.classList.add(`theme-${themeId}`);
+
+  // Set data-theme attribute for CSS custom-property scoping
+  document.documentElement.setAttribute("data-theme", themeId);
+
+  // Update meta theme-color so the browser chrome matches the theme
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && THEME_BG[themeId]) {
+    meta.setAttribute("content", THEME_BG[themeId]);
+  }
 }
 
 const ThemeContext = createContext(undefined);

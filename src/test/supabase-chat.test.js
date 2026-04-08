@@ -26,7 +26,7 @@ beforeEach(() => {
 
 describe("fetchMessages (localStorage fallback)", () => {
   it("returns empty array when no messages exist", async () => {
-    const result = await fetchMessages({});
+    const result = await fetchMessages({ slug: "nakamigos" });
     expect(result).toEqual([]);
   });
 
@@ -36,7 +36,7 @@ describe("fetchMessages (localStorage fallback)", () => {
       { id: "2", text: "World", author: "0xdef", tokenId: null, likes: [], ts: Date.now() },
     ]);
 
-    const result = await fetchMessages({ limit: 10 });
+    const result = await fetchMessages({ limit: 10, slug: "nakamigos" });
     expect(result).toHaveLength(2);
     expect(result[0].text).toBe("Hello");
   });
@@ -47,7 +47,7 @@ describe("fetchMessages (localStorage fallback)", () => {
     }));
     storage.nakamigos_chat = JSON.stringify(msgs);
 
-    const result = await fetchMessages({ limit: 5 });
+    const result = await fetchMessages({ limit: 5, slug: "nakamigos" });
     expect(result.length).toBeLessThanOrEqual(5);
   });
 
@@ -57,7 +57,7 @@ describe("fetchMessages (localStorage fallback)", () => {
       { id: "2", text: "About #42", author: "0xabc", tokenId: "42", likes: [], ts: Date.now() },
     ]);
 
-    const result = await fetchMessages({ tokenId: "42" });
+    const result = await fetchMessages({ tokenId: "42", slug: "nakamigos" });
     expect(result).toHaveLength(1);
     expect(result[0].text).toBe("About #42");
   });
@@ -67,7 +67,7 @@ describe("fetchMessages (localStorage fallback)", () => {
 
 describe("sendMessage (localStorage fallback)", () => {
   it("creates a message with correct shape", async () => {
-    const msg = await sendMessage({ author: "0xABC", text: "Hello!" });
+    const msg = await sendMessage({ author: "0xABC", text: "Hello!", slug: "nakamigos" });
     expect(msg).not.toBeNull();
     expect(msg.text).toBe("Hello!");
     expect(msg.author).toBe("0xabc"); // lowercased
@@ -76,13 +76,13 @@ describe("sendMessage (localStorage fallback)", () => {
   });
 
   it("lowercases the author address", async () => {
-    const msg = await sendMessage({ author: "0xABCDEF", text: "Test" });
+    const msg = await sendMessage({ author: "0xABCDEF", text: "Test", slug: "nakamigos" });
     expect(msg.author).toBe("0xabcdef");
   });
 
   it("stores messages in localStorage", async () => {
-    await sendMessage({ author: "0xabc", text: "First" });
-    await sendMessage({ author: "0xabc", text: "Second" });
+    await sendMessage({ author: "0xabc", text: "First", slug: "nakamigos" });
+    await sendMessage({ author: "0xabc", text: "Second", slug: "nakamigos" });
 
     const stored = JSON.parse(storage.nakamigos_chat);
     expect(stored).toHaveLength(2);
@@ -98,7 +98,7 @@ describe("toggleLike (localStorage fallback)", () => {
       { id: "msg1", text: "Hello", author: "0xabc", tokenId: null, likes: [], ts: Date.now() },
     ]);
 
-    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF" });
+    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF", slug: "nakamigos" });
     expect(result).not.toBeNull();
     expect(result.likes).toContain("0xdef"); // lowercased
   });
@@ -108,7 +108,7 @@ describe("toggleLike (localStorage fallback)", () => {
       { id: "msg1", text: "Hello", author: "0xabc", tokenId: null, likes: ["0xdef"], ts: Date.now() },
     ]);
 
-    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF" });
+    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF", slug: "nakamigos" });
     expect(result).not.toBeNull();
     expect(result.likes).not.toContain("0xdef");
   });
@@ -119,13 +119,13 @@ describe("toggleLike (localStorage fallback)", () => {
     ]);
 
     // Use uppercase — should still find and remove the lowercase like
-    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF" });
+    const result = await toggleLike({ messageId: "msg1", wallet: "0xDEF", slug: "nakamigos" });
     expect(result.likes).not.toContain("0xdef");
   });
 
   it("returns null for non-existent message", async () => {
     storage.nakamigos_chat = JSON.stringify([]);
-    const result = await toggleLike({ messageId: "nonexistent", wallet: "0xabc" });
+    const result = await toggleLike({ messageId: "nonexistent", wallet: "0xabc", slug: "nakamigos" });
     expect(result).toBeNull();
   });
 });
@@ -134,7 +134,7 @@ describe("toggleLike (localStorage fallback)", () => {
 
 describe("subscribeToMessages (localStorage fallback)", () => {
   it("returns a subscription handle", () => {
-    const sub = subscribeToMessages(() => {});
+    const sub = subscribeToMessages(() => {}, { slug: "nakamigos" });
     expect(sub).toBeDefined();
     // In localStorage mode, it returns a polling interval object
     // Clean up if it's an interval

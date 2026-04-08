@@ -1,27 +1,19 @@
-import { CONTRACT, COLLECTION_SLUG, WETH, SEAPORT_ADDRESS, OPENSEA_FEE_RECIPIENT, OPENSEA_FEE_BPS, PLATFORM_FEE_RECIPIENT, PLATFORM_FEE_BPS } from "./constants";
+import { parseEther, formatEther } from "viem";
+import { CONTRACT, COLLECTION_SLUG, WETH, SEAPORT_ADDRESS, SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, CONDUIT_KEY, OPENSEA_FEE_RECIPIENT, OPENSEA_FEE_BPS, PLATFORM_FEE_RECIPIENT, PLATFORM_FEE_BPS } from "./constants";
 import { getProvider } from "./api";
 import { getWethBalance, getWethAllowance, wrapEth, approveWeth } from "./lib/weth";
+import { openseaGet, openseaPost } from "./lib/proxy";
 
-const OPENSEA_KEY = import.meta.env.VITE_OPENSEA_API_KEY || "";
+// ═══ FETCH OFFERS (all via proxy — no API keys in browser) ═══
 
-function osHeaders() {
-  return {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-    ...(OPENSEA_KEY ? { "x-api-key": OPENSEA_KEY } : {}),
-  };
-}
-
-// ═══ FETCH OFFERS ═══
-
-export async function fetchTokenOffers(tokenId) {
+export async function fetchTokenOffers(tokenId, contract = CONTRACT) {
   try {
-    const res = await fetch(
-      `https://api.opensea.io/api/v2/orders/ethereum/seaport/offers?asset_contract_address=${CONTRACT}&token_ids=${tokenId}&order_by=eth_price&order_direction=desc`,
-      { headers: osHeaders() },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
+    const data = await openseaGet("orders/ethereum/seaport/offers", {
+      asset_contract_address: contract,
+      token_ids: tokenId,
+      order_by: "eth_price",
+      order_direction: "desc",
+    });
     return (data.orders || []).map(normalizeOffer);
   } catch (err) {
     console.warn("Fetch token offers failed:", err.message);
@@ -29,23 +21,18 @@ export async function fetchTokenOffers(tokenId) {
   }
 }
 
-export async function fetchBestOffer(tokenId) {
+export async function fetchBestOffer(tokenId, slug = COLLECTION_SLUG, { openseaSlug } = {}) {
+  const osSlug = openseaSlug || slug;
   try {
-    const res = await fetch(
-      `https://api.opensea.io/api/v2/offers/collection/${COLLECTION_SLUG}/nfts/${tokenId}/best`,
-      { headers: osHeaders() },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
+    const data = await openseaGet(`offers/collection/${osSlug}/nfts/${tokenId}/best`);
     if (!data.price) return null;
+    const endSec = parseInt(data.protocol_data?.parameters?.endTime);
     return {
-      price: parseFloat(data.price.value) / 1e18,
+      price: safePriceFromWei(data.price.value),
       currency: data.price.currency,
       maker: data.protocol_data?.parameters?.offerer,
       orderHash: data.order_hash,
-      expiry: data.protocol_data?.parameters?.endTime
-        ? new Date(parseInt(data.protocol_data.parameters.endTime) * 1000)
-        : null,
+      expiry: Number.isFinite(endSec) ? new Date(endSec * 1000) : null,
     };
   } catch (err) {
     console.warn("Fetch best offer failed:", err.message);
@@ -53,16 +40,12 @@ export async function fetchBestOffer(tokenId) {
   }
 }
 
-export async function fetchCollectionOffers() {
+export async function fetchCollectionOffers(slug = COLLECTION_SLUG, { openseaSlug } = {}) {
+  const osSlug = openseaSlug || slug;
   try {
-    const res = await fetch(
-      `https://api.opensea.io/api/v2/offers/collection/${COLLECTION_SLUG}/all`,
-      { headers: osHeaders() },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
+    const data = await openseaGet(`offers/collection/${osSlug}/all`);
     return (data.offers || []).map(o => ({
-      price: o.price?.value ? parseFloat(o.price.value) / 1e18 : null,
+      price: o.price?.value ? safePriceFromWei(o.price.value) : null,
       currency: o.price?.currency,
       maker: o.protocol_data?.parameters?.offerer,
       orderHash: o.order_hash,
@@ -75,15 +58,10 @@ export async function fetchCollectionOffers() {
   }
 }
 
-export async function fetchTraitOffers() {
+export async function fetchTraitOffers(slug = COLLECTION_SLUG, { openseaSlug } = {}) {
+  const osSlug = openseaSlug || slug;
   try {
-    const res = await fetch(
-      `https://api.opensea.io/api/v2/offers/collection/${COLLECTION_SLUG}/traits`,
-      { headers: osHeaders() },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
-    // Returns { traits: { "traitType": { "traitValue": { ... } } } }
+    const data = await openseaGet(`offers/collection/${osSlug}/traits`);
     return data.traits || {};
   } catch (err) {
     console.warn("Fetch trait offers failed:", err.message);
@@ -91,23 +69,38 @@ export async function fetchTraitOffers() {
   }
 }
 
+function safePriceFromWei(wei) {
+  try {
+    if (!wei || wei === "0") return 0;
+    return Number(BigInt(wei) / BigInt(1e14)) / 1e4;
+  } catch {
+    return 0;
+  }
+}
+
 function normalizeOffer(order) {
   const params = order.protocol_data?.parameters;
   const offer = params?.offer?.[0];
   const priceWei = offer?.startAmount || "0";
+  // In a Seaport offer (bid), the NFT is in consideration[0] (what the offerer wants to receive)
+  const nftItem = params?.consideration?.find(c => c.itemType >= 2); // ERC721 or ERC1155
   return {
-    price: Number(BigInt(priceWei) / BigInt(1e14)) / 1e4,
+    price: safePriceFromWei(priceWei),
     priceWei,
     maker: params?.offerer,
     orderHash: order.order_hash,
-    expiry: params?.endTime ? new Date(parseInt(params.endTime) * 1000) : null,
+    tokenId: nftItem?.identifierOrCriteria ? String(nftItem.identifierOrCriteria) : null,
+    tokenContract: nftItem?.token || null,
+    expiry: (() => { const s = parseInt(params?.endTime); return Number.isFinite(s) ? new Date(s * 1000) : null; })(),
     protocolAddress: order.protocol_address,
+    cancelled: order.cancelled || false,
+    finalized: order.finalized || false,
   };
 }
 
 // ═══ CREATE OFFERS ═══
 
-export async function createItemOffer({ tokenId, priceEth, expirationHours = 168 }) {
+export async function createItemOffer({ tokenId, priceEth, expirationHours = 168, contract = CONTRACT }) {
   const provider = getProvider();
   if (!provider) return { error: "no-wallet" };
 
@@ -117,7 +110,7 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
     const signer = await browserProvider.getSigner();
     const buyerAddress = await signer.getAddress();
 
-    const priceWei = ethers.parseEther(String(priceEth));
+    const priceWei = parseEther(String(priceEth));
 
     // Step 1: Check WETH balance and wrap if needed
     const wethBal = await getWethBalance(buyerAddress);
@@ -125,7 +118,7 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
       if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${ethers.formatEther(needed)} more ETH to wrap` };
+        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
       }
       // Wrap ETH -> WETH
       await wrapEth(needed);
@@ -148,7 +141,7 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
     const consideration = [
       {
         itemType: 2, // ERC721
-        token: CONTRACT,
+        token: contract,
         identifierOrCriteria: String(tokenId),
         startAmount: "1",
         endAmount: "1",
@@ -192,7 +185,7 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
       endTime: String(endTime),
       zoneHash: "0x0000000000000000000000000000000000000000000000000000000000000000",
       salt: ethers.hexlify(ethers.randomBytes(32)),
-      conduitKey: "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000",
+      conduitKey: CONDUIT_KEY,
       totalOriginalConsiderationItems: consideration.length,
     };
 
@@ -201,69 +194,22 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
     const seaport = new ethers.Contract(SEAPORT_ADDRESS, seaportABI, browserProvider);
     const counter = await seaport.getCounter(buyerAddress);
 
-    // Step 5: Sign EIP-712
-    const domain = {
-      name: "Seaport",
-      version: "1.5",
-      chainId: 1,
-      verifyingContract: SEAPORT_ADDRESS,
-    };
-
-    const types = {
-      OrderComponents: [
-        { name: "offerer", type: "address" },
-        { name: "zone", type: "address" },
-        { name: "offer", type: "OfferItem[]" },
-        { name: "consideration", type: "ConsiderationItem[]" },
-        { name: "orderType", type: "uint8" },
-        { name: "startTime", type: "uint256" },
-        { name: "endTime", type: "uint256" },
-        { name: "zoneHash", type: "bytes32" },
-        { name: "salt", type: "uint256" },
-        { name: "conduitKey", type: "bytes32" },
-        { name: "counter", type: "uint256" },
-      ],
-      OfferItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-      ],
-      ConsiderationItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-        { name: "recipient", type: "address" },
-      ],
-    };
-
+    // Step 5: Sign EIP-712 (using shared domain + types from constants)
     const signData = { ...orderParameters, counter: counter.toString() };
-    const signature = await signer.signTypedData(domain, types, signData);
+    const signature = await signer.signTypedData(SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, signData);
 
-    // Step 6: POST to OpenSea
-    const postRes = await fetch(
-      `https://api.opensea.io/api/v2/orders/ethereum/seaport/offers`,
-      {
-        method: "POST",
-        headers: osHeaders(),
-        body: JSON.stringify({
-          parameters: { ...orderParameters, totalOriginalConsiderationItems: orderParameters.consideration.length },
-          signature,
-          protocol_address: SEAPORT_ADDRESS,
-        }),
-      },
-    );
-
-    if (!postRes.ok) {
-      const errBody = await postRes.text();
-      console.error("OpenSea offer POST failed:", postRes.status, errBody);
-      return { error: "post-failed", message: `OpenSea rejected the offer (${postRes.status})` };
+    // Step 6: POST to OpenSea (via proxy)
+    let result;
+    try {
+      result = await openseaPost("orders/ethereum/seaport/offers", {
+        parameters: { ...orderParameters, totalOriginalConsiderationItems: orderParameters.consideration.length },
+        signature,
+        protocol_address: SEAPORT_ADDRESS,
+      });
+    } catch (err) {
+      console.error("OpenSea offer POST failed:", err.message);
+      return { error: "post-failed", message: "OpenSea rejected the offer" };
     }
-
-    const result = await postRes.json();
     return { success: true, orderHash: result.order?.order_hash || result.order_hash };
   } catch (err) {
     if (err.code === 4001 || err.code === "ACTION_REJECTED") {
@@ -276,7 +222,8 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
 
 // ═══ CREATE COLLECTION OFFER ═══
 
-export async function createCollectionOffer({ priceEth, expirationHours = 168 }) {
+export async function createCollectionOffer({ priceEth, expirationHours = 168, slug = COLLECTION_SLUG, openseaSlug }) {
+  const osSlug = openseaSlug || slug;
   const provider = getProvider();
   if (!provider) return { error: "no-wallet" };
 
@@ -285,7 +232,7 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
     const browserProvider = new ethers.BrowserProvider(provider);
     const signer = await browserProvider.getSigner();
     const buyerAddress = await signer.getAddress();
-    const priceWei = ethers.parseEther(String(priceEth));
+    const priceWei = parseEther(String(priceEth));
 
     // Step 1: WETH balance & approval
     const wethBal = await getWethBalance(buyerAddress);
@@ -293,7 +240,7 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
       if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${ethers.formatEther(needed)} more ETH to wrap` };
+        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
       }
       await wrapEth(needed);
     }
@@ -303,26 +250,20 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
       await approveWeth(priceWei);
     }
 
-    // Step 2: Build offer via OpenSea (collection-wide, no trait)
-    const buildRes = await fetch("https://api.opensea.io/api/v2/offers/build", {
-      method: "POST",
-      headers: osHeaders(),
-      body: JSON.stringify({
+    // Step 2: Build offer via OpenSea (collection-wide, no trait) — via proxy
+    let buildData;
+    try {
+      buildData = await openseaPost("offers/build", {
         offerer: buyerAddress,
         quantity: 1,
         criteria: {
-          collection: { slug: COLLECTION_SLUG },
+          collection: { slug: osSlug },
         },
-      }),
-    });
-
-    if (!buildRes.ok) {
-      const errText = await buildRes.text();
-      console.error("Build collection offer failed:", buildRes.status, errText);
+      });
+    } catch (err) {
+      console.error("Build collection offer failed:", err.message);
       return { error: "build-failed", message: "Could not build collection offer" };
     }
-
-    const buildData = await buildRes.json();
     const partial = buildData.partialParameters;
 
     // Step 3: Build order parameters
@@ -349,7 +290,7 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
       endTime: String(endTime),
       zoneHash: partial.zoneHash,
       salt: ethers.hexlify(ethers.randomBytes(32)),
-      conduitKey: partial.conduitKey || "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000",
+      conduitKey: partial.conduitKey || CONDUIT_KEY,
       totalOriginalConsiderationItems: partial.consideration.length,
     };
 
@@ -358,65 +299,22 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
     const seaport = new ethers.Contract(SEAPORT_ADDRESS, seaportABI, browserProvider);
     const counter = await seaport.getCounter(buyerAddress);
 
-    const domain = {
-      name: "Seaport",
-      version: "1.5",
-      chainId: 1,
-      verifyingContract: SEAPORT_ADDRESS,
-    };
-
-    const types = {
-      OrderComponents: [
-        { name: "offerer", type: "address" },
-        { name: "zone", type: "address" },
-        { name: "offer", type: "OfferItem[]" },
-        { name: "consideration", type: "ConsiderationItem[]" },
-        { name: "orderType", type: "uint8" },
-        { name: "startTime", type: "uint256" },
-        { name: "endTime", type: "uint256" },
-        { name: "zoneHash", type: "bytes32" },
-        { name: "salt", type: "uint256" },
-        { name: "conduitKey", type: "bytes32" },
-        { name: "counter", type: "uint256" },
-      ],
-      OfferItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-      ],
-      ConsiderationItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-        { name: "recipient", type: "address" },
-      ],
-    };
-
     const signData = { ...orderParameters, counter: counter.toString() };
-    const signature = await signer.signTypedData(domain, types, signData);
+    const signature = await signer.signTypedData(SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, signData);
 
-    // Step 5: POST criteria offer (collection-wide)
-    const postRes = await fetch("https://api.opensea.io/api/v2/criteria_offers", {
-      method: "POST",
-      headers: osHeaders(),
-      body: JSON.stringify({
+    // Step 5: POST criteria offer (collection-wide) — via proxy
+    try {
+      await openseaPost("criteria_offers", {
         parameters: orderParameters,
         signature,
         protocol_address: SEAPORT_ADDRESS,
         criteria: {
-          collection: { slug: COLLECTION_SLUG },
+          collection: { slug: osSlug },
         },
-      }),
-    });
-
-    if (!postRes.ok) {
-      const errBody = await postRes.text();
-      console.error("OpenSea collection offer POST failed:", postRes.status, errBody);
-      return { error: "post-failed", message: `OpenSea rejected the collection offer (${postRes.status})` };
+      });
+    } catch (err) {
+      console.error("OpenSea collection offer POST failed:", err.message);
+      return { error: "post-failed", message: "OpenSea rejected the collection offer" };
     }
 
     return { success: true };
@@ -431,7 +329,8 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168 })
 
 // ═══ CREATE TRAIT OFFER ═══
 
-export async function createTraitOffer({ traitType, traitValue, priceEth, expirationHours = 168 }) {
+export async function createTraitOffer({ traitType, traitValue, priceEth, expirationHours = 168, slug = COLLECTION_SLUG, openseaSlug }) {
+  const osSlug = openseaSlug || slug;
   const provider = getProvider();
   if (!provider) return { error: "no-wallet" };
 
@@ -440,7 +339,7 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
     const browserProvider = new ethers.BrowserProvider(provider);
     const signer = await browserProvider.getSigner();
     const buyerAddress = await signer.getAddress();
-    const priceWei = ethers.parseEther(String(priceEth));
+    const priceWei = parseEther(String(priceEth));
 
     // Step 1: WETH balance & approval (same as item offer)
     const wethBal = await getWethBalance(buyerAddress);
@@ -448,7 +347,7 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
       if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${ethers.formatEther(needed)} more ETH to wrap` };
+        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
       }
       await wrapEth(needed);
     }
@@ -458,27 +357,21 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
       await approveWeth(priceWei);
     }
 
-    // Step 2: Call OpenSea's build_offer endpoint to get merkle tree & partial params
-    const buildRes = await fetch("https://api.opensea.io/api/v2/offers/build", {
-      method: "POST",
-      headers: osHeaders(),
-      body: JSON.stringify({
+    // Step 2: Call OpenSea's build_offer endpoint via proxy
+    let buildData;
+    try {
+      buildData = await openseaPost("offers/build", {
         offerer: buyerAddress,
         quantity: 1,
         criteria: {
-          collection: { slug: COLLECTION_SLUG },
+          collection: { slug: osSlug },
           trait: { type: traitType, value: traitValue },
         },
-      }),
-    });
-
-    if (!buildRes.ok) {
-      const errText = await buildRes.text();
-      console.error("Build offer failed:", buildRes.status, errText);
+      });
+    } catch (err) {
+      console.error("Build offer failed:", err.message);
       return { error: "build-failed", message: "Could not build trait offer" };
     }
-
-    const buildData = await buildRes.json();
     const partial = buildData.partialParameters;
 
     // Step 3: Merge partial params with our offer
@@ -505,7 +398,7 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
       endTime: String(endTime),
       zoneHash: partial.zoneHash,
       salt: ethers.hexlify(ethers.randomBytes(32)),
-      conduitKey: partial.conduitKey || "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000",
+      conduitKey: partial.conduitKey || CONDUIT_KEY,
       totalOriginalConsiderationItems: partial.consideration.length,
     };
 
@@ -514,66 +407,23 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
     const seaport = new ethers.Contract(SEAPORT_ADDRESS, seaportABI, browserProvider);
     const counter = await seaport.getCounter(buyerAddress);
 
-    const domain = {
-      name: "Seaport",
-      version: "1.5",
-      chainId: 1,
-      verifyingContract: SEAPORT_ADDRESS,
-    };
-
-    const types = {
-      OrderComponents: [
-        { name: "offerer", type: "address" },
-        { name: "zone", type: "address" },
-        { name: "offer", type: "OfferItem[]" },
-        { name: "consideration", type: "ConsiderationItem[]" },
-        { name: "orderType", type: "uint8" },
-        { name: "startTime", type: "uint256" },
-        { name: "endTime", type: "uint256" },
-        { name: "zoneHash", type: "bytes32" },
-        { name: "salt", type: "uint256" },
-        { name: "conduitKey", type: "bytes32" },
-        { name: "counter", type: "uint256" },
-      ],
-      OfferItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-      ],
-      ConsiderationItem: [
-        { name: "itemType", type: "uint8" },
-        { name: "token", type: "address" },
-        { name: "identifierOrCriteria", type: "uint256" },
-        { name: "startAmount", type: "uint256" },
-        { name: "endAmount", type: "uint256" },
-        { name: "recipient", type: "address" },
-      ],
-    };
-
     const signData = { ...orderParameters, counter: counter.toString() };
-    const signature = await signer.signTypedData(domain, types, signData);
+    const signature = await signer.signTypedData(SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, signData);
 
-    // Step 5: POST criteria offer
-    const postRes = await fetch("https://api.opensea.io/api/v2/criteria_offers", {
-      method: "POST",
-      headers: osHeaders(),
-      body: JSON.stringify({
+    // Step 5: POST criteria offer — via proxy
+    try {
+      await openseaPost("criteria_offers", {
         parameters: orderParameters,
         signature,
         protocol_address: SEAPORT_ADDRESS,
         criteria: {
-          collection: { slug: COLLECTION_SLUG },
+          collection: { slug: osSlug },
           trait: { type: traitType, value: traitValue },
         },
-      }),
-    });
-
-    if (!postRes.ok) {
-      const errBody = await postRes.text();
-      console.error("OpenSea criteria offer POST failed:", postRes.status, errBody);
-      return { error: "post-failed", message: `OpenSea rejected the trait offer (${postRes.status})` };
+      });
+    } catch (err) {
+      console.error("OpenSea criteria offer POST failed:", err.message);
+      return { error: "post-failed", message: "OpenSea rejected the trait offer" };
     }
 
     return { success: true };
@@ -586,22 +436,46 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
   }
 }
 
-// ═══ FETCH MY LISTINGS ═══
+// ═══ FETCH MY OFFERS (outgoing bids) ═══
 
-export async function fetchMyListings(wallet) {
+export async function fetchMyOffers(wallet, contract = CONTRACT) {
   try {
-    const res = await fetch(
-      `https://api.opensea.io/api/v2/orders/ethereum/seaport/listings?maker=${wallet}&asset_contract_address=${CONTRACT}&order_by=created_date&order_direction=desc`,
-      { headers: osHeaders() },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
-    const now = Date.now() / 1000;
+    const data = await openseaGet("orders/ethereum/seaport/offers", {
+      maker: wallet,
+      asset_contract_address: contract,
+      order_by: "created_date",
+      order_direction: "desc",
+    });
+    const now = Math.floor(Date.now() / 1000);
     return (data.orders || [])
       .filter(o => !o.cancelled && !o.finalized)
       .filter(o => {
-        const endTime = o.protocol_data?.parameters?.endTime;
-        return !endTime || parseInt(endTime) > now;
+        const endSec = parseInt(o.protocol_data?.parameters?.endTime);
+        return !Number.isFinite(endSec) || endSec > now;
+      })
+      .map(normalizeOffer);
+  } catch (err) {
+    console.warn("Fetch my offers failed:", err.message);
+    return [];
+  }
+}
+
+// ═══ FETCH MY LISTINGS ═══
+
+export async function fetchMyListings(wallet, contract = CONTRACT) {
+  try {
+    const data = await openseaGet("orders/ethereum/seaport/listings", {
+      maker: wallet,
+      asset_contract_address: contract,
+      order_by: "created_date",
+      order_direction: "desc",
+    });
+    const now = Math.floor(Date.now() / 1000);
+    return (data.orders || [])
+      .filter(o => !o.cancelled && !o.finalized)
+      .filter(o => {
+        const endSec = parseInt(o.protocol_data?.parameters?.endTime);
+        return !Number.isFinite(endSec) || endSec > now;
       })
       .map(o => {
         const params = o.protocol_data?.parameters;
@@ -611,11 +485,12 @@ export async function fetchMyListings(wallet) {
         const totalWei = (params?.consideration || []).reduce(
           (sum, c) => sum + BigInt(c.startAmount || "0"), 0n
         );
+        const endSec = parseInt(params?.endTime);
         return {
           orderHash: o.order_hash,
           tokenId,
-          price: Number(totalWei / BigInt(1e14)) / 1e4,
-          expiry: params?.endTime ? new Date(parseInt(params.endTime) * 1000) : null,
+          price: safePriceFromWei(totalWei.toString()),
+          expiry: Number.isFinite(endSec) ? new Date(endSec * 1000) : null,
           protocolAddress: o.protocol_address,
           rawOrder: o,
         };
@@ -669,25 +544,20 @@ export async function acceptOffer(offer) {
     const signer = await browserProvider.getSigner();
     const sellerAddress = await signer.getAddress();
 
-    // Get fulfillment data from OpenSea
-    const res = await fetch("https://api.opensea.io/api/v2/offers/fulfillment_data", {
-      method: "POST",
-      headers: osHeaders(),
-      body: JSON.stringify({
+    // Get fulfillment data from OpenSea — via proxy
+    let data;
+    try {
+      data = await openseaPost("offers/fulfillment_data", {
         offer: {
           hash: offer.orderHash,
           chain: "ethereum",
           protocol_address: offer.protocolAddress || SEAPORT_ADDRESS,
         },
         fulfiller: { address: sellerAddress },
-      }),
-    });
-
-    if (!res.ok) {
+      });
+    } catch (err) {
       return { error: "failed", message: "Could not get fulfillment data" };
     }
-
-    const data = await res.json();
     const txData = data.fulfillment_data?.transaction;
     if (!txData?.to) {
       return { error: "failed", message: "Invalid fulfillment data" };

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { getProfile, saveProfile } from "../lib/userdata";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 /* Deterministic gradient avatar from wallet address */
 function walletHue(addr) {
@@ -13,20 +14,52 @@ function walletHue2(addr) {
   return parseInt(hex, 16) % 360;
 }
 
-export default function EditProfile({ wallet, onClose, addToast, onSave }) {
+export default function EditProfile({ wallet, onClose, onConnect, addToast, onSave }) {
+  const { slug } = useActiveCollection();
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [twitter, setTwitter] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const modalRef = useRef(null);
 
-  // Load existing profile
+  // Close on Escape + focus trap
+  useEffect(() => {
+    const h = (e) => {
+      if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); return; }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
+    };
+    window.addEventListener("keydown", h);
+    document.body.style.overflow = "hidden";
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
+    return () => {
+      window.removeEventListener("keydown", h);
+      document.body.style.overflow = "";
+    };
+  }, [onClose]);
+
+  // Load existing profile — reset fields when wallet or collection changes
   useEffect(() => {
     if (!wallet) return;
     let cancelled = false;
+    setLoading(true);
+    setDisplayName("");
+    setBio("");
+    setTwitter("");
     (async () => {
       try {
-        const p = await getProfile(wallet);
+        const p = await getProfile(wallet, slug);
         if (cancelled) return;
         if (p) {
           setDisplayName(p.displayName || "");
@@ -40,7 +73,7 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [wallet]);
+  }, [wallet, slug]);
 
   // Close on Escape
   useEffect(() => {
@@ -64,24 +97,65 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
         displayName: displayName.trim(),
         bio: bio.trim(),
         twitter: twitter.trim(),
-      });
+      }, slug);
       addToast?.("Profile saved", "success");
       onSave?.();
       onClose();
     } catch (err) {
       console.error("Save profile error:", err);
-      addToast?.(err.message || "Failed to save profile", "error");
+      addToast?.("Failed to save profile. Please try again.", "error");
     } finally {
       setSaving(false);
     }
-  }, [wallet, displayName, bio, twitter, addToast, onSave, onClose]);
+  }, [wallet, displayName, bio, twitter, slug, addToast, onSave, onClose]);
 
   const h1 = walletHue(wallet);
   const h2 = walletHue2(wallet);
 
+  if (!wallet) {
+    return (
+      <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }} role="dialog" aria-modal="true" aria-label="Edit Profile">
+        <div
+          ref={modalRef}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: "var(--card)", border: "1px solid var(--border)",
+            borderRadius: 14, maxWidth: 420, width: "90%", margin: "auto",
+            padding: "28px 24px", position: "relative",
+          }}
+        >
+          <button
+            className="modal-close"
+            onClick={onClose}
+            aria-label="Close modal"
+            style={{
+              position: "absolute", top: 12, right: 14, background: "none",
+              border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer",
+            }}
+          >{"\u2715"}</button>
+          <div className="wallet-connect-prompt" style={{ padding: "20px 0" }}>
+            <div className="wallet-connect-icon">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
+              </svg>
+            </div>
+            <h3 className="wallet-connect-title">Connect Your Wallet</h3>
+            <p className="wallet-connect-desc">
+              Connect your wallet to edit your profile, set a display name, and link your socials.
+            </p>
+            <button className="btn-primary wallet-connect-btn" onClick={onConnect}>
+              Connect Wallet
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }}>
+    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }} role="dialog" aria-modal="true" aria-label="Edit Profile">
       <div
+        ref={modalRef}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: "var(--card)", border: "1px solid var(--border)",
@@ -91,7 +165,9 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
       >
         {/* Close button */}
         <button
+          className="modal-close"
           onClick={onClose}
+          aria-label="Close modal"
           style={{
             position: "absolute", top: 12, right: 14, background: "none",
             border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer",
@@ -115,11 +191,11 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
         </div>
 
         {loading ? (
-          <div style={{
-            textAlign: "center", padding: "40px 0",
-            fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)",
-          }}>
-            Loading profile...
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "24px 0" }}>
+            <div className="skeleton" style={{ width: 80, height: 80, borderRadius: "50%", margin: "0 auto" }} />
+            <div className="skeleton" style={{ height: 40, borderRadius: 10 }} />
+            <div className="skeleton" style={{ height: 80, borderRadius: 10, animationDelay: "60ms" }} />
+            <div className="skeleton" style={{ height: 40, borderRadius: 10, animationDelay: "120ms" }} />
           </div>
         ) : (
           <>
@@ -139,13 +215,14 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
 
             {/* Display Name */}
             <div style={{ marginBottom: 16 }}>
-              <label style={{
+              <label htmlFor="display-name-input" style={{
                 fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
                 letterSpacing: "0.06em", display: "block", marginBottom: 6,
               }}>
                 DISPLAY NAME
               </label>
               <input
+                id="display-name-input"
                 type="text"
                 value={displayName}
                 onChange={(e) => { if (e.target.value.length <= 32) setDisplayName(e.target.value); }}
@@ -167,7 +244,7 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
                 display: "flex", justifyContent: "space-between", alignItems: "baseline",
                 marginBottom: 6,
               }}>
-                <label style={{
+                <label htmlFor="bio-textarea" style={{
                   fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
                   letterSpacing: "0.06em",
                 }}>
@@ -181,6 +258,7 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
                 </span>
               </div>
               <textarea
+                id="bio-textarea"
                 value={bio}
                 onChange={(e) => { if (e.target.value.length <= 160) setBio(e.target.value); }}
                 placeholder="Tell us about yourself"
@@ -198,7 +276,7 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
 
             {/* Twitter */}
             <div style={{ marginBottom: 24 }}>
-              <label style={{
+              <label htmlFor="twitter-input" style={{
                 fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
                 letterSpacing: "0.06em", display: "block", marginBottom: 6,
               }}>
@@ -215,6 +293,7 @@ export default function EditProfile({ wallet, onClose, addToast, onSave }) {
                   userSelect: "none",
                 }}>@</span>
                 <input
+                  id="twitter-input"
                   type="text"
                   value={twitter}
                   onChange={handleTwitterChange}

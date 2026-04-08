@@ -1,33 +1,63 @@
 import { useState, useEffect, useMemo } from "react";
 import { fetchCollectionStats, fetchActivity } from "../api";
-import { FALLBACK_STATS } from "../constants";
+import { FALLBACK_STATS, DEFAULT_COLLECTION } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 import useActivityWebSocket from "./useActivityWebSocket";
 
 // Poll every 5 minutes when WebSocket is connected, 60s otherwise
 const POLL_INTERVAL_WS = 300000;
 const POLL_INTERVAL_FALLBACK = 60000;
 
+const EMPTY_STATS = { floor: null, volume: null, owners: null, supply: null };
+
 export default function useCollection() {
-  const [stats, setStats] = useState(FALLBACK_STATS);
+  const collection = useActiveCollection();
+  // Only use Nakamigos fallback stats for Nakamigos; other collections start empty
+  const [stats, setStats] = useState(
+    collection.slug === DEFAULT_COLLECTION ? FALLBACK_STATS : EMPTY_STATS
+  );
   const [activities, setActivities] = useState([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(true); // true until first fetch completes
+  const [activitiesEmpty, setActivitiesEmpty] = useState(false); // true when API returned 0 sales (not an error)
   const [isLive, setIsLive] = useState(false);
 
-  const { liveActivities, isWebSocketConnected } = useActivityWebSocket();
+  const { liveActivities, isWebSocketConnected } = useActivityWebSocket(collection.contract);
+
+  // Reset stats when switching collections so stale data doesn't bleed across
+  useEffect(() => {
+    setStats(collection.slug === DEFAULT_COLLECTION ? FALLBACK_STATS : EMPTY_STATS);
+    setActivities([]);
+    setActivitiesLoading(true);
+    setActivitiesEmpty(false);
+    setIsLive(false);
+  }, [collection.slug]);
 
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
+    const { contract, slug, openseaSlug } = collection;
 
     async function load() {
-      const [statsData, actData] = await Promise.all([
-        fetchCollectionStats(),
-        fetchActivity({ limit: 50 }),
-      ]);
+      try {
+        const [statsData, actData] = await Promise.all([
+          fetchCollectionStats({ contract, slug, openseaSlug }),
+          fetchActivity({ contract, limit: 50 }),
+        ]);
 
-      if (!mounted) return;
+        if (controller.signal.aborted) return;
 
-      setStats(statsData);
-      setActivities(actData.activities || []);
-      setIsLive(!statsData.fallback && !actData.fallback);
+        // Ensure supply always falls back to the collection config value
+        setStats({
+          ...statsData,
+          supply: statsData.supply ?? collection.supply ?? null,
+        });
+        setActivities(actData.activities || []);
+        setActivitiesLoading(false);
+        setActivitiesEmpty(!!actData.empty);
+        setIsLive(!statsData.fallback && !actData.fallback);
+      } catch (err) {
+        if (err.name === "AbortError" || controller.signal.aborted) return;
+        throw err;
+      }
     }
 
     load();
@@ -35,10 +65,13 @@ export default function useCollection() {
     const interval = isWebSocketConnected ? POLL_INTERVAL_WS : POLL_INTERVAL_FALLBACK;
     const iv = setInterval(load, interval);
     return () => {
-      mounted = false;
+      controller.abort();
       clearInterval(iv);
     };
-  }, [isWebSocketConnected]);
+    // Use primitive deps so the effect re-runs exactly when collection identity
+    // or WS status changes — avoids coupling to object reference stability.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWebSocketConnected, collection.slug, collection.contract, collection.openseaSlug]);
 
   // Merge live WebSocket activities with polled activities
   const mergedActivities = useMemo(() => {
@@ -62,10 +95,12 @@ export default function useCollection() {
     return [...newLive, ...activities].slice(0, 500);
   }, [activities, liveActivities]);
 
-  return {
+  return useMemo(() => ({
     stats,
     activities: mergedActivities,
+    activitiesLoading,
+    activitiesEmpty,
     isLive,
     isWebSocketConnected,
-  };
+  }), [stats, mergedActivities, activitiesLoading, activitiesEmpty, isLive, isWebSocketConnected]);
 }

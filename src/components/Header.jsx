@@ -1,20 +1,29 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { Eth } from "./Icons";
 import { shortenAddress } from "../api";
 
 function Ticker({ activities }) {
   const [idx, setIdx] = useState(0);
+  const [fade, setFade] = useState(true);
 
   useEffect(() => {
     if (!activities.length) return;
-    const iv = setInterval(() => setIdx((p) => (p + 1) % activities.length), 3500);
+    const iv = setInterval(() => {
+      setFade(false);
+      setTimeout(() => {
+        setIdx((p) => (p + 1) % activities.length);
+        setFade(true);
+      }, 250);
+    }, 4000);
     return () => clearInterval(iv);
   }, [activities.length]);
 
   if (!activities.length) return null;
   const a = activities[idx % activities.length];
 
-  const colors = { sale: "#4ade80", ask: "#fbbf24", bid: "#818cf8", transfer: "var(--text-dim)", mint: "#c8a850" };
+  const colors = { sale: "var(--green)", ask: "var(--yellow)", bid: "var(--purple)", transfer: "var(--text-dim)", mint: "var(--gold)" };
   const labels = { sale: "sold for", ask: "listed at", bid: "bid", transfer: "transferred", mint: "minted" };
 
   const text = a.price
@@ -24,8 +33,25 @@ function Ticker({ activities }) {
   return (
     <div className="ticker">
       <div className="live-dot" />
-      <span className="ticker-text" style={{ color: colors[a.type] || "#888" }}>{text}</span>
-      <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)", marginLeft: "auto", flexShrink: 0 }}>
+      <span
+        className="ticker-text"
+        style={{
+          color: colors[a.type] || "#888",
+          opacity: fade ? 1 : 0,
+          transform: fade ? "translateY(0)" : "translateY(-4px)",
+          transition: "opacity 0.25s ease, transform 0.25s ease",
+        }}
+      >
+        {text}
+      </span>
+      <span
+        style={{
+          fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)",
+          marginLeft: "auto", flexShrink: 0,
+          opacity: fade ? 0.7 : 0,
+          transition: "opacity 0.25s ease",
+        }}
+      >
         {formatTimeAgo(a.time)}
       </span>
     </div>
@@ -65,30 +91,58 @@ function StaleIndicator({ lastRefresh }) {
   );
 }
 
-const THEME_ICONS = {
-  midnight: "\u{1F319}",
-  sovereign: "\u{1F451}",
-};
+/* SVG-based theme icons — render consistently across all platforms */
+function ThemeIconSvg({ theme }) {
+  if (theme === "midnight") {
+    // Crescent moon
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+      </svg>
+    );
+  }
+  if (theme === "sovereign") {
+    // Crown
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <path d="M2 20h20v2H2zm1-3l3-10 5 4 4-8 4 8 5-4-3 10z" />
+      </svg>
+    );
+  }
+  // Default — diamond/gem
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="12 2 22 8.5 12 22 2 8.5" />
+      <line x1="2" y1="8.5" x2="22" y2="8.5" />
+      <line x1="12" y1="2" x2="7" y2="8.5" />
+      <line x1="12" y1="2" x2="17" y2="8.5" />
+    </svg>
+  );
+}
 
-const NAV_ITEMS = [
+const PRIMARY_NAV = [
   ["gallery", "Gallery"],
-  ["sniper", "\u{1F3AF} Sniper"],
   ["listings", "Floor"],
   ["traits", "Traits"],
   ["analytics", "Analytics"],
   ["activity", "Activity"],
-  ["favorites", "Favorites"],
+  ["collection", "My NFTs"],
+];
+
+const MORE_NAV = [
+  ["sniper", "\u{1F3AF} Sniper"],
   ["trade", "Trade"],
   ["watchlist", "Watchlist"],
+  ["favorites", "Favorites"],
   ["bids", "Bids"],
   ["alerts", "Alerts"],
   ["chat", "Chat"],
-  ["collection", "My NFTs"],
-  ["portfolio", "Portfolio"],
   ["history", "History"],
   ["whales", "Whales"],
   ["about", "About"],
 ];
+
+const ALL_NAV = [...PRIMARY_NAV, ...MORE_NAV];
 
 const headerBtnStyle = {
   position: "relative",
@@ -141,7 +195,7 @@ const cartBadgeStyle = {
   boxShadow: "0 0 6px var(--naka-blue)",
 };
 
-export default function Header({
+export default memo(function Header({
   tab,
   setTab,
   wallet,
@@ -155,8 +209,26 @@ export default function Header({
   onCycleTheme,
   walletName,
   lastRefresh,
+  collectionName,
+  collectionImage,
+  collectionSlug,
+  collectionPixelated,
+  isLanding,
 }) {
+  const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreBtnRef = useRef(null);
+  const [morePos, setMorePos] = useState({ top: 44, right: 16 });
+  const toggleMore = useCallback(() => {
+    setMoreOpen(prev => {
+      if (!prev && moreBtnRef.current) {
+        const r = moreBtnRef.current.getBoundingClientRect();
+        setMorePos({ top: r.bottom + 4, right: window.innerWidth - r.right });
+      }
+      return !prev;
+    });
+  }, []);
 
   const handleConnect = () => {
     if (wallet) {
@@ -172,33 +244,90 @@ export default function Header({
     setMobileOpen(false);
   };
 
-  const themeIcon = THEME_ICONS[themeName] || THEME_ICONS.midnight;
-
   return (
     <header className="header" role="banner">
       <div className="header-inner">
-        <div className="header-logo" onClick={() => handleNav("gallery")} style={{ cursor: "pointer", gap: 14 }}>
-          <img
-            src="/splash/skeleton.png"
-            alt="N"
-            className="header-logo-icon"
-            style={{ objectFit: "cover", imageRendering: "pixelated" }}
-          />
-          <div>
-            <span style={{ fontFamily: "var(--pixel)", fontSize: 10, color: "var(--naka-blue)", letterSpacing: "0.04em" }}>
-              NAKAMIGOS
-            </span>
-            <span className="header-badge" style={{ fontFamily: "var(--pixel)", fontSize: 6 }}>THE GALLERY</span>
+        <div className="header-logo" style={{ cursor: "pointer", gap: 14, display: "flex", alignItems: "center" }}>
+          {!isLanding && (
+            <button
+              onClick={() => navigate("/")}
+              className="header-back-btn"
+              title="Back to collections"
+              aria-label="Back to collections"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+          )}
+          <div onClick={() => isLanding ? null : handleNav("gallery")} onKeyDown={(e) => { if (!isLanding && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); handleNav("gallery"); } }} role={isLanding ? undefined : "button"} tabIndex={isLanding ? undefined : 0} aria-label={isLanding ? undefined : "Go to gallery"} style={{ display: "flex", alignItems: "center", gap: 10, cursor: isLanding ? "default" : "pointer" }}>
+            <img
+              src={collectionImage || "/splash/skeleton.png"}
+              alt={collectionName || "Marketplace"}
+              className="header-logo-icon"
+              style={{ objectFit: "cover", imageRendering: collectionPixelated ? "pixelated" : "auto" }}
+            />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontFamily: "var(--pixel)", fontSize: 11, color: "var(--naka-blue)", letterSpacing: "0.04em", lineHeight: 1 }}>
+                {isLanding ? "MARKETPLACE" : (collectionName || "COLLECTION").toUpperCase()}
+              </span>
+              <span className="header-badge">
+                {isLanding ? "NFT COLLECTIONS" : "MARKETPLACE"}
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Desktop Nav */}
         <nav className="nav-tabs desktop-nav" aria-label="Main navigation">
-          {NAV_ITEMS.map(([k, v]) => (
+          {PRIMARY_NAV.map(([k, v]) => (
             <button key={k} onClick={() => handleNav(k)} className={`nav-tab ${tab === k ? "active" : ""}`}>
               {v}
             </button>
           ))}
+          <div className="more-dropdown" style={{ position: "relative" }}>
+            <button
+              ref={moreBtnRef}
+              className={`nav-tab${moreOpen ? " active" : ""}`}
+              onClick={toggleMore}
+              aria-expanded={moreOpen}
+              aria-haspopup="true"
+            >
+              More
+            </button>
+            {moreOpen && createPortal(
+              <>
+              <div onClick={() => setMoreOpen(false)} style={{
+                position: "fixed", inset: 0, zIndex: 9998,
+              }} />
+              <div style={{
+                position: "fixed",
+                top: morePos.top,
+                right: morePos.right,
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-lg, 12px)",
+                padding: "8px 0",
+                minWidth: 160,
+                zIndex: 9999,
+                boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
+                backdropFilter: "blur(16px)",
+              }}>
+                {MORE_NAV.map(([key, label]) => (
+                  <button
+                    key={key}
+                    className={`nav-tab${tab === key ? " active" : ""}`}
+                    onClick={() => { setTab(key); setMoreOpen(false); }}
+                    style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 16px", border: "none", background: "none", cursor: "pointer", fontFamily: "var(--pixel)", fontSize: 9, color: tab === key ? "var(--gold)" : "var(--text-dim)" }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              </>,
+              document.body
+            )}
+          </div>
         </nav>
 
         {/* Mobile hamburger */}
@@ -208,8 +337,8 @@ export default function Header({
           <span className={`hamburger-line ${mobileOpen ? "open" : ""}`} />
         </button>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="header-actions" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className="header-status-group" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span
               className={`api-badge ${isLive ? "live" : "demo"}`}
               title={isLive ? "Connected to live APIs" : "Using demo/fallback data — some features may be limited"}
@@ -225,11 +354,11 @@ export default function Header({
           {/* Theme Toggle */}
           <button
             onClick={onCycleTheme}
-            title={themeName || "midnight"}
+            title={`Theme: ${themeName || "default"}`}
             style={themeToggleStyle}
-            aria-label="Cycle theme"
+            aria-label={`Current theme: ${themeName || "default"}. Click to cycle.`}
           >
-            {themeIcon}
+            <ThemeIconSvg theme={themeName} />
           </button>
 
           {/* Cart Button */}
@@ -266,12 +395,12 @@ export default function Header({
             aria-label={wallet ? `Disconnect ${walletName || "wallet"}` : "Connect wallet"}
           >
             {wallet ? (
-              <>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 {walletName && (
-                  <span style={{ fontSize: 8, opacity: 0.6, marginRight: 4 }}>{walletName}</span>
+                  <span style={{ fontFamily: "var(--mono)", fontSize: 9, opacity: 0.5, letterSpacing: "0.02em" }}>{walletName}</span>
                 )}
-                {shortenAddress(wallet)}
-              </>
+                <span style={{ fontFamily: "var(--mono)", letterSpacing: "0.03em" }}>{shortenAddress(wallet)}</span>
+              </span>
             ) : (
               "Connect Wallet"
             )}
@@ -282,7 +411,7 @@ export default function Header({
       {/* Mobile nav drawer */}
       {mobileOpen && (
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          {NAV_ITEMS.map(([k, v]) => (
+          {ALL_NAV.map(([k, v]) => (
             <button key={k} onClick={() => handleNav(k)} className={`mobile-nav-item ${tab === k ? "active" : ""}`}>
               {v}
             </button>
@@ -291,4 +420,4 @@ export default function Header({
       )}
     </header>
   );
-}
+})

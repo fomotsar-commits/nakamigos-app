@@ -1,17 +1,18 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import OfferPanel from "./OfferPanel";
 import MakeOfferModal from "./MakeOfferModal";
 import ErrorBoundary from "./ErrorBoundary";
-import { CONTRACT, OPENSEA_ITEM, ETHERSCAN_TOKEN } from "../constants";
+import { OPENSEA_ITEM, ETHERSCAN_TOKEN, CHARACTER_TYPES, GNSS_SPECIES, JB_LEGENDARIES } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 import { copyToClipboard, fulfillSeaportOrder, fetchTokenSalesHistory } from "../api";
 
 const ComparableSales = lazy(() => import("./ComparableSales").catch(() => ({ default: () => null })));
 
-function FairValueBadge({ nft, floorPrice }) {
+function FairValueBadge({ nft, floorPrice, supply }) {
   if (!nft?.rank || !floorPrice || floorPrice <= 0) return null;
-  const supply = 20000;
+  if (!supply || supply <= 0) return null;
   // Rarity multiplier: log-based scale capped at 5x floor to avoid absurd estimates
   const percentile = 1 - (nft.rank - 1) / supply; // 0..1, higher = rarer
   const multiplier = 1 + Math.log1p(percentile * 9) / Math.log(10) * 1.5; // ~1x to ~2.5x
@@ -19,14 +20,14 @@ function FairValueBadge({ nft, floorPrice }) {
   const label = nft.price
     ? nft.price < fairValue * 0.85 ? "UNDERVALUED" : nft.price > fairValue * 1.15 ? "OVERVALUED" : "FAIR"
     : null;
-  const color = label === "UNDERVALUED" ? "#4ade80" : label === "OVERVALUED" ? "#f87171" : "#fbbf24";
+  const color = label === "UNDERVALUED" ? "var(--green)" : label === "OVERVALUED" ? "var(--red)" : "var(--yellow)";
 
   return (
     <div style={{
       fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
       marginTop: 8, display: "flex", alignItems: "center", gap: 8,
     }}>
-      <span>Est. Fair Value: {fairValue.toFixed(4)} ETH</span>
+      <span>Est. Fair Value: <Eth size={10} /> {fairValue.toFixed(4)}</span>
       {label && (
         <span style={{
           fontSize: 8, fontWeight: 700, color, background: `${color}15`,
@@ -38,16 +39,21 @@ function FairValueBadge({ nft, floorPrice }) {
   );
 }
 
-function PriceHistoryChart({ tokenId }) {
+function PriceHistoryChart({ tokenId, contract }) {
   const [sales, setSales] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchTokenSalesHistory(tokenId).then((data) => {
+    fetchTokenSalesHistory(tokenId, contract).then((data) => {
       if (!cancelled) setSales(data);
+    }).catch((err) => {
+      if (!cancelled) {
+        console.error("Failed to fetch sales history:", err);
+        setSales([]);
+      }
     });
     return () => { cancelled = true; };
-  }, [tokenId]);
+  }, [tokenId, contract]);
 
   if (!sales) return null;
   if (sales.length === 0) return (
@@ -60,7 +66,7 @@ function PriceHistoryChart({ tokenId }) {
   const maxP = Math.max(...prices);
   const minP = Math.min(...prices);
   const range = maxP - minP || 1;
-  const w = 280, h = 80, pad = 4;
+  const w = 260, h = 80, pad = 4;
 
   const points = sales.map((s, i) => {
     const x = pad + (i / Math.max(sales.length - 1, 1)) * (w - pad * 2);
@@ -73,32 +79,34 @@ function PriceHistoryChart({ tokenId }) {
       <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", letterSpacing: "0.08em", marginBottom: 8 }}>
         PRICE HISTORY ({sales.length} sale{sales.length !== 1 ? "s" : ""})
       </div>
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: "block", opacity: 0.8 }}>
+      <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" style={{ display: "block", opacity: 0.8, maxWidth: w }}>
         <polyline
           fill="none"
-          stroke="#c8a850"
+          stroke="var(--gold)"
           strokeWidth="1.5"
           points={points}
         />
         {sales.map((s, i) => {
           const x = pad + (i / Math.max(sales.length - 1, 1)) * (w - pad * 2);
           const y = pad + (1 - (s.price - minP) / range) * (h - pad * 2);
-          return <circle key={i} cx={x} cy={y} r="2.5" fill="#c8a850" opacity="0.7" />;
+          return <circle key={i} cx={x} cy={y} r="2.5" fill="var(--gold)" opacity="0.7" />;
         })}
       </svg>
       <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 4 }}>
-        <span>{minP.toFixed(4)} ETH</span>
-        <span>Avg: {(prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(4)} ETH</span>
-        <span>{maxP.toFixed(4)} ETH</span>
+        <span><Eth size={9} /> {minP.toFixed(4)}</span>
+        <span>Avg: <Eth size={9} /> {(prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(4)}</span>
+        <span><Eth size={9} /> {maxP.toFixed(4)}</span>
       </div>
     </div>
   );
 }
 
-export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, onToggleFavorite, wallet, onConnect, addToast, onViewProfile, floorPrice, allTokens }) {
+export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, onToggleFavorite, wallet, onConnect, addToast, onViewProfile, floorPrice, statsSupply, allTokens }) {
+  const collection = useActiveCollection();
   const [copied, setCopied] = useState(null);
   const [buying, setBuying] = useState(false);
   const [showOfferModal, setShowOfferModal] = useState(false);
+  const modalRef = useRef(null);
 
   useEffect(() => {
     if (!nft) return;
@@ -107,18 +115,67 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
         e.stopImmediatePropagation();
         onClose();
       }
+      // Focus trap
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
     };
     document.addEventListener("keydown", handleKey);
     document.body.style.overflow = "hidden";
+    // Focus the close button on mount
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
     return () => {
       document.removeEventListener("keydown", handleKey);
       document.body.style.overflow = "";
     };
   }, [nft, onClose]);
 
+  // Compute display name: prefer nft.name, but if it's just "#ID", prefix with collection name
+  const displayName = useMemo(() => {
+    if (!nft) return "";
+    if (nft.name && nft.name !== `#${nft.id}`) return nft.name;
+    return `${collection.name} #${nft.id}`;
+  }, [nft, collection.name]);
+
+  // Build trait count map from allTokens for rarity percentages.
+  // Also track how many tokens contributed so we can use the right denominator.
+  const { traitCountMap, loadedCount } = useMemo(() => {
+    if (!allTokens || allTokens.length === 0) return { traitCountMap: null, loadedCount: 0 };
+    const counts = {};
+    for (const token of allTokens) {
+      for (const attr of token.attributes || []) {
+        const key = `${attr.key}::${attr.value}`;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    return { traitCountMap: counts, loadedCount: allTokens.length };
+  }, [allTokens]);
+
+  // Best supply figure: prefer live API supply, then config, then loaded token count
+  const supplyForRarity = statsSupply || collection.supply || (allTokens?.length || 0);
+
+  // For trait rarity %: when only a fraction of the collection is loaded,
+  // the trait counts come from loaded tokens only. Use loadedCount as the
+  // denominator for accurate percentages within the loaded set, and flag
+  // that the data is approximate. Once 80%+ is loaded, use full supply.
+  const traitDenominator = loadedCount >= supplyForRarity * 0.8 ? supplyForRarity : loadedCount;
+  const traitRarityApprox = loadedCount > 0 && loadedCount < supplyForRarity * 0.8;
+
+  // Rank badge: show for top 25% of the collection supply
+  const rankThreshold = Math.max(Math.floor(supplyForRarity * 0.25), 1);
+
   if (!nft) return null;
 
-  const openSeaUrl = OPENSEA_ITEM(nft.id);
+  const openSeaUrl = OPENSEA_ITEM(nft.id, collection.contract);
 
   const handleCopy = async (text, label) => {
     await copyToClipboard(text);
@@ -127,14 +184,14 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
   };
 
   return (
-    <div className="modal-bg modal-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="NFT Detail">
-      <div className="modal-content modal-enter" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg modal-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label={`NFT Detail: ${displayName}`}>
+      <div ref={modalRef} className="modal-content modal-enter" onClick={(e) => e.stopPropagation()}>
         {/* Image Side */}
         <div className="modal-image-side">
           <div className="modal-image-wrap">
             <NftImage nft={nft} large style={{ width: "100%", display: "block" }} />
           </div>
-          {nft.rank && nft.rank <= 5000 && (
+          {nft.rank && nft.rank <= rankThreshold && (
             <div className="modal-rank-badge">
               RANK #{nft.rank}
             </div>
@@ -155,14 +212,17 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
           {/* Header */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <h2 style={{ fontFamily: "var(--display)", fontSize: 26, fontWeight: 700, color: "#fff", letterSpacing: "-0.03em" }}>
-                {nft.name}
+              <h2 style={{ fontFamily: "var(--display)", fontSize: "clamp(16px, 5vw, 26px)", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.03em" }}>
+                {displayName}
               </h2>
               <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 6, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <span
                   onClick={() => handleCopy(nft.id, "id")}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleCopy(nft.id, "id"); } }}
                   className="copyable"
                   title="Copy Token ID"
+                  role="button"
+                  tabIndex={0}
                 >
                   Token #{nft.id} {copied === "id" ? "\u2713" : ""}
                 </span>
@@ -171,16 +231,22 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                   <>
                     <span
                       onClick={() => handleCopy(nft.owner, "owner")}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleCopy(nft.owner, "owner"); } }}
                       className="copyable"
                       title="Copy owner address"
+                      role="button"
+                      tabIndex={0}
                     >
                       {"\u00b7"} {nft.owner.slice(0, 6)}...{nft.owner.slice(-4)} {copied === "owner" ? "\u2713" : ""}
                     </span>
                     {onViewProfile && (
                       <span
                         onClick={() => onViewProfile(nft.owner)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onViewProfile(nft.owner); } }}
                         className="copyable"
                         title="View on-chain profile"
+                        role="button"
+                        tabIndex={0}
                         style={{ color: "var(--naka-blue)" }}
                       >
                         {"\u00b7"} Profile
@@ -215,7 +281,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               )}
               <button
                 className="modal-close"
-                onClick={() => handleCopy(`${window.location.origin}/nft/${nft.id}`, "share")}
+                onClick={() => handleCopy(`${window.location.origin}/${collection.slug}/nft/${nft.id}`, "share")}
                 title="Copy link"
                 aria-label="Copy shareable link"
               >
@@ -226,29 +292,30 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
           </div>
 
           {/* Price */}
-          {nft.price && (
+          {nft.price != null && nft.price > 0 && (
             <div className="price-box">
               <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", letterSpacing: "0.08em", marginBottom: 10 }}>
                 CURRENT PRICE
               </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700, color: "#fff" }}>
-                  <Eth size={20} />{nft.price}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Eth size={20} />
+                <span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700, color: "var(--text)" }}>
+                  {Number(nft.price).toFixed(4)}
                 </span>
               </div>
-              {nft.lastSale && (
+              {nft.lastSale != null && nft.lastSale > 0 && (
                 <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", marginTop: 8 }}>
-                  Last sale: {nft.lastSale} ETH
+                  Last sale: <Eth size={11} /> {Number(nft.lastSale).toFixed(4)}
                 </div>
               )}
             </div>
           )}
 
           {/* Fair Value Estimate */}
-          <FairValueBadge nft={nft} floorPrice={floorPrice} />
+          <FairValueBadge nft={nft} floorPrice={floorPrice} supply={supplyForRarity} />
 
           {/* Price History Chart */}
-          <PriceHistoryChart tokenId={nft.id} />
+          <PriceHistoryChart tokenId={nft.id} contract={collection.contract} />
 
           {/* Action Buttons */}
           <div style={{ display: "flex", gap: 10 }}>
@@ -262,7 +329,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                   if (!wallet) { onConnect?.(); return; }
                   setBuying(true);
                   try {
-                    addToast?.(`Purchasing Nakamigos #${nft.id}...`, "info");
+                    addToast?.(`Purchasing ${collection.name} #${nft.id}...`, "info");
                     const result = await fulfillSeaportOrder(nft);
                     if (result.success) {
                       addToast?.(`Success! Bought #${nft.id}`, "success");
@@ -272,7 +339,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                     } else if (result.error === "insufficient") {
                       addToast?.("Insufficient ETH balance", "error");
                     } else {
-                      addToast?.(result.message || "Purchase failed", "error");
+                      addToast?.("Purchase failed. Please try again.", "error");
                     }
                   } catch {
                     addToast?.("Purchase failed — please try again", "error");
@@ -281,13 +348,21 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                   }
                 }}
               >
-                {buying ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${nft.price.toFixed(4)} ETH`}
+                {buying ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${Number(nft.price ?? 0).toFixed(4)} ETH`}
               </button>
             ) : (
               <button className="btn-primary" style={{ flex: 1 }} aria-label="Buy this NFT" onClick={() => window.open(openSeaUrl, "_blank", "noopener,noreferrer")}>
                 Buy on OpenSea
               </button>
             )}
+            <button
+              className="btn-secondary"
+              style={{ flex: 0, whiteSpace: "nowrap", padding: "0 16px" }}
+              aria-label="Make an offer on this NFT"
+              onClick={() => setShowOfferModal(true)}
+            >
+              Make Offer
+            </button>
           </div>
 
           {/* Offers on this token */}
@@ -308,25 +383,88 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
             </ErrorBoundary>
           )}
 
-          {/* Traits */}
-          {nft.attributes && nft.attributes.length > 0 && (
-            <div>
-              <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", letterSpacing: "0.08em", marginBottom: 10 }}>
-                TRAITS ({nft.attributes.length})
-              </div>
-              <div className="traits-grid">
-                {nft.attributes.map((attr, i) => (
-                  <div key={attr.key || i} className="trait-cell">
-                    <div className="trait-key">{attr.key}</div>
-                    <div className="trait-value">{attr.value}</div>
-                    {attr.count && (
-                      <div className="trait-rarity">{attr.count.toLocaleString()} have this</div>
-                    )}
+          {/* Type / Species Lore Callout */}
+          {(() => {
+            const attrs = nft.attributes || [];
+            const typeAttr = attrs.find(a => a.key === "Type")?.value;
+            const specieAttr = attrs.find(a => a.key === "Specie")?.value;
+            const legendaryAttr = attrs.find(a => a.key === "Legendary Name")?.value;
+            const charType = typeAttr && CHARACTER_TYPES.find(t => typeAttr === t.name || typeAttr.endsWith(t.name) || typeAttr.startsWith(t.name));
+            const species = specieAttr && GNSS_SPECIES.find(s => s.name === specieAttr);
+            const legendary = legendaryAttr && JB_LEGENDARIES.find(l => l.name === legendaryAttr);
+            const loreItem = charType || species || legendary;
+            if (!loreItem) return null;
+            const isUltra = charType ? charType.count <= 36 : species ? species.rarityTier === "legendary" : !!legendary;
+            const tierLabel = legendary ? "LEGENDARY 1/1" : charType ? (charType.count <= 36 ? "ULTRA RARE" : charType.count <= 868 ? "RARE TYPE" : null) : species?.rarityTier?.toUpperCase();
+            return (
+              <div style={{
+                background: isUltra ? "linear-gradient(135deg, rgba(200,168,80,0.10), rgba(200,168,80,0.03))" : "var(--surface)",
+                border: isUltra ? "1px solid rgba(200,168,80,0.25)" : "1px solid rgba(255,255,255,0.06)",
+                borderRadius: 10, padding: "12px 14px", marginBottom: 12,
+              }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                  <span style={{ fontFamily: "var(--display)", fontSize: 13, fontWeight: 600, color: isUltra ? "var(--gold)" : "var(--text)" }}>
+                    {charType?.name || species?.name || legendary?.name}
+                  </span>
+                  {tierLabel && (
+                    <span style={{
+                      fontFamily: "var(--mono)", fontSize: 8, padding: "2px 6px", borderRadius: 4,
+                      background: isUltra ? "rgba(200,168,80,0.15)" : "rgba(100,160,255,0.1)",
+                      color: isUltra ? "var(--gold)" : "var(--naka-blue)",
+                    }}>
+                      {tierLabel}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontFamily: "var(--display)", fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
+                  {charType?.description || species?.visualDescription || legendary?.description}
+                </div>
+                {(charType?.count || species?.supply) && (
+                  <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 4 }}>
+                    {charType ? `${charType.count.toLocaleString()} exist (${charType.percentage}%)` : species?.supply ? `${species.supply.toLocaleString()} beings` : ""}
                   </div>
-                ))}
+                )}
               </div>
+            );
+          })()}
+
+          {/* Traits */}
+          <div>
+            <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", letterSpacing: "0.08em", marginBottom: 10 }}>
+              TRAITS {Array.isArray(nft.attributes) && nft.attributes.length > 0 ? `(${nft.attributes.length})` : ""}
+              {traitRarityApprox && Array.isArray(nft.attributes) && nft.attributes.length > 0 && (
+                <span style={{ marginLeft: 6, fontSize: 9, color: "var(--text-muted)", fontWeight: 400 }}>
+                  (based on {loadedCount.toLocaleString()}/{supplyForRarity.toLocaleString()} loaded)
+                </span>
+              )}
             </div>
-          )}
+            {Array.isArray(nft.attributes) && nft.attributes.length > 0 ? (
+              <div className="traits-grid">
+                {nft.attributes.map((attr, i) => {
+                  const traitKey = `${attr.key}::${attr.value}`;
+                  const count = traitCountMap?.[traitKey] ?? attr.count ?? null;
+                  const pct = count != null && traitDenominator > 0
+                    ? ((count / traitDenominator) * 100)
+                    : null;
+                  return (
+                    <div key={attr.key || i} className="trait-cell">
+                      <div className="trait-key">{attr.key ?? "Unknown"}</div>
+                      <div className="trait-value">{attr.value ?? "None"}</div>
+                      {count != null ? (
+                        <div className="trait-rarity">
+                          {Number(count).toLocaleString()} ({pct != null ? (pct < 1 ? pct.toFixed(2) : pct.toFixed(1)) : "?"}%{traitRarityApprox ? "~" : ""})
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>
+                No traits available for this token
+              </div>
+            )}
+          </div>
 
           {/* Metadata Grid */}
           <div className="meta-grid">
@@ -334,14 +472,12 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               ["TOKEN ID", `#${nft.id}`],
               ["CHAIN", "Ethereum"],
               ["STANDARD", "ERC-721"],
-              ["CONTRACT", "0xd774...6c367"],
-              ["CREATOR", "HiFo Labs"],
-              ["SUPPLY", "20,000"],
+              ["CONTRACT", `${collection.contract.slice(0, 6)}...${collection.contract.slice(-5)}`],
             ].map(([k, v]) => (
               <div
                 key={k}
                 className={`meta-cell ${k === "CONTRACT" ? "copyable" : ""}`}
-                onClick={k === "CONTRACT" ? () => handleCopy(CONTRACT, "contract") : undefined}
+                onClick={k === "CONTRACT" ? () => handleCopy(collection.contract, "contract") : undefined}
                 title={k === "CONTRACT" ? "Copy full address" : undefined}
               >
                 <div className="meta-label">{k} {k === "CONTRACT" && copied === "contract" ? "\u2713" : ""}</div>
@@ -354,7 +490,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {[
               ["OpenSea", openSeaUrl],
-              ["Etherscan", ETHERSCAN_TOKEN(nft.id)],
+              ["Etherscan", ETHERSCAN_TOKEN(nft.id, collection.contract)],
             ].map(([label, url]) => (
               <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="ext-link">
                 {label} {"\u2197"}

@@ -1,4 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useActiveCollection } from "../contexts/CollectionContext";
+import { TRAIT_LORE } from "../constants";
 import NftImage from "./NftImage";
 import TraitBidPanel from "./TraitBidPanel";
 import MakeOfferModal from "./MakeOfferModal";
@@ -264,6 +266,21 @@ const S = {
     whiteSpace: "nowrap",
     transition: "background .15s, color .15s",
   },
+  filterGalleryBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "8px 16px",
+    borderRadius: 10,
+    border: "1px solid var(--naka-blue)",
+    background: "rgba(111,168,220,0.1)",
+    color: "var(--naka-blue)",
+    fontFamily: "var(--mono)",
+    fontSize: 12,
+    cursor: "pointer",
+    transition: "background .15s, color .15s",
+    whiteSpace: "nowrap",
+  },
 
   /* ── Detail view ── */
   backBtn: {
@@ -346,7 +363,8 @@ function rarityColor(pct) {
 /* ══════════════════════════════════════════════
    TraitExplorer — premium OpenSea-inspired view
    ══════════════════════════════════════════════ */
-export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addToast, listings }) {
+export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addToast, listings, stats, loadAll, hasMore, onFilterGallery }) {
+  const collection = useActiveCollection();
   const [selected, setSelected]   = useState(null);
   const [offerTrait, setOfferTrait] = useState(null);
   const [search, setSearch]       = useState("");
@@ -355,6 +373,25 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
   const [hoveredRow, setHoveredRow] = useState(null);
 
   const debouncedSearch = useDebounce(search, 250);
+
+  // Trigger loading all tokens when traits page is visited
+  useEffect(() => {
+    if (loadAll && hasMore) loadAll();
+  }, [loadAll, hasMore]);
+
+  // Reset all local state when collection changes to prevent stale data
+  useEffect(() => {
+    setSelected(null);
+    setOfferTrait(null);
+    setSearch("");
+    setSortBy("most-values");
+    setExpandedCategories(new Set());
+    setHoveredRow(null);
+  }, [collection.slug]);
+
+  // Prefer live on-chain supply from API (most accurate, reflects burns).
+  // Fall back to collection config, then loaded token count.
+  const totalSupply = stats?.supply || collection.supply || tokens.length || 1;
 
   /* ── Build trait map with rarity % ── */
   const traitMap = useMemo(() => {
@@ -365,19 +402,18 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
         map[attr.key][attr.value] = (map[attr.key][attr.value] || 0) + 1;
       }
     }
-    const total = tokens.length || 1;
     return Object.entries(map).map(([key, values]) => ({
       key,
       values: Object.entries(values)
         .map(([value, count]) => ({
           value,
           count,
-          pct: parseFloat((count / total * 100).toFixed(1)),
+          pct: parseFloat((count / totalSupply * 100).toFixed(1)),
         }))
         .sort((a, b) => a.count - b.count),
       totalValues: Object.keys(values).length,
     }));
-  }, [tokens]);
+  }, [tokens, totalSupply]);
 
   /* ── Trait floor prices from listings ── */
   const traitFloors = useMemo(() => {
@@ -506,6 +542,16 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
           <span style={S.selectedBadge}>{selected.key}</span>
           <span style={S.selectedValue}>{selected.value}</span>
           <span style={S.selectedCount}>{matchingNfts.length} NFTs</span>
+          {onFilterGallery && (
+            <button
+              style={S.filterGalleryBtn}
+              onClick={() => onFilterGallery(selected.key, selected.value)}
+              onMouseEnter={(e) => { e.currentTarget.style.background = "var(--naka-blue)"; e.currentTarget.style.color = "#fff"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(111,168,220,0.1)"; e.currentTarget.style.color = "var(--naka-blue)"; }}
+            >
+              {"\u2192"} Filter Gallery
+            </button>
+          )}
         </div>
         <TraitBidPanel
           traitKey={selected.key}
@@ -525,7 +571,7 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
               onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-3px)"; e.currentTarget.style.boxShadow = "0 6px 20px rgba(0,0,0,.3)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.transform = "none"; e.currentTarget.style.boxShadow = "none"; }}
             >
-              <NftImage nft={nft} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", imageRendering: "pixelated" }} />
+              <NftImage nft={nft} style={{ width: "100%", aspectRatio: "1", objectFit: "cover" }} />
               <div style={S.nftName}>{nft.name}</div>
             </div>
           ))}
@@ -545,13 +591,56 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
   }
 
   /* ════════════════════════════════════════════
+     LOADING / EMPTY STATES
+     ════════════════════════════════════════════ */
+  if (tokens.length === 0) {
+    return (
+      <section style={S.page}>
+        <div style={S.header}>
+          <div style={S.title}>{collection.name} TRAITS</div>
+        </div>
+        <div style={{
+          textAlign: "center",
+          padding: "80px 20px",
+          fontFamily: "var(--mono)",
+          fontSize: 13,
+          color: "var(--text-muted)",
+        }}>
+          <div className="spinner" style={{ margin: "0 auto 16px" }} />
+          Loading trait data for {collection.name}...
+        </div>
+      </section>
+    );
+  }
+
+  if (traitMap.length === 0) {
+    return (
+      <section style={S.page}>
+        <div style={S.header}>
+          <div style={S.title}>{collection.name} TRAITS</div>
+        </div>
+        <div style={{
+          textAlign: "center",
+          padding: "80px 20px",
+          fontFamily: "var(--mono)",
+          fontSize: 13,
+          color: "var(--text-muted)",
+        }}>
+          <div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>{"\uD83D\uDDC2"}</div>
+          No trait data available for this collection.
+        </div>
+      </section>
+    );
+  }
+
+  /* ════════════════════════════════════════════
      MAIN VIEW — category cards with trait rows
      ════════════════════════════════════════════ */
   return (
     <section style={S.page}>
       {/* ── Title ── */}
       <div style={S.header}>
-        <div style={S.title}>TRAIT EXPLORER</div>
+        <div style={S.title}>{collection.name} TRAITS</div>
         <div style={S.subtitle}>
           Discover rarity across every trait. Click any value to browse matching NFTs.
         </div>
@@ -566,6 +655,15 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
         <div style={S.statCard}>
           <div style={S.statLabel}>Unique Values</div>
           <div style={S.statValue}>{summaryStats.totalUniqueValues}</div>
+        </div>
+        <div style={S.statCard}>
+          <div style={S.statLabel}>Tokens Loaded</div>
+          <div style={S.statValue}>{tokens.length.toLocaleString()}</div>
+          {stats?.supply && tokens.length < stats.supply && (
+            <div style={{ ...S.statLabel, marginTop: 2, color: "var(--naka-blue)" }}>
+              of {stats.supply.toLocaleString()} supply
+            </div>
+          )}
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Rarest Trait</div>
@@ -634,7 +732,19 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
             >
               {/* Card Header */}
               <div style={S.cardHeader}>
-                <span style={S.categoryName}>{category.key}</span>
+                <div>
+                  <span style={S.categoryName}>{category.key}</span>
+                  {(() => {
+                    const slug = collection.slug;
+                    const desc = TRAIT_LORE[slug]?.categories?.[category.key]
+                      || TRAIT_LORE[slug]?.traitParams?.[category.key];
+                    return desc ? (
+                      <div style={{ fontFamily: "var(--mono)", fontSize: 8, color: "var(--text-muted)", marginTop: 2, lineHeight: 1.4, maxWidth: 220 }}>
+                        {desc}
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
                 <span style={S.categoryBadge}>{category.totalValues} values</span>
               </div>
 

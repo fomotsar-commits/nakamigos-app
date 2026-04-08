@@ -1,5 +1,26 @@
 @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&family=Sora:wght@300;400;500;600;700&family=Press+Start+2P&display=swap');
 
+/*
+ * ═══ Z-INDEX HIERARCHY ═══
+ * Content sections:           1
+ * Header (sticky):          100
+ * Back-to-top:              900
+ * Modal (.modal-bg):       1000
+ * Modal stacked:           1100
+ * Profile panel:        7500-7501
+ * Cart backdrop:           8000
+ * Cart drawer:             8001
+ * Filter sidebar:       8999-9000
+ * On-chain profile:        9000
+ * Install prompt:          9500
+ * Splash/Theater/Share:    9999
+ * Mobile nav:           9997-9999
+ * Keyboard help:          10200
+ * Wallet error banner:    10400
+ * Toast container:        10500
+ * Skip nav:               10600
+ */
+
 :root {
   --display: 'Press Start 2P', monospace;
   --serif: 'Press Start 2P', monospace;
@@ -21,14 +42,86 @@
   --border-gold: rgba(200, 170, 100, 0.08);
   --text: #e5e5e5;
   --text-dim: #888;
-  --text-muted: #6b6b6b;
-  --text-faint: #555;
+  --text-muted: #8a8a8a;
+  --text-faint: #787878;
   --green: #4ade80;
   --red: #ff6464;
   --purple: #818cf8;
   --yellow: #fbbf24;
   --glass-blur: blur(20px) saturate(1.4);
   --premium-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 60px rgba(111, 168, 220, 0.03);
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 40px;
+  --space-10: 60px;
+
+  /* Border radius scale */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-full: 50%;
+
+  /* Shadow scale */
+  --shadow-sm: 0 2px 12px rgba(111, 168, 220, 0.03);
+  --shadow-md: 0 4px 20px rgba(111, 168, 220, 0.06);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.3);
+  --shadow-xl: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 40px rgba(111, 168, 220, 0.05);
+
+  /* Animation durations */
+  --duration-fast: 0.15s;
+  --duration-normal: 0.3s;
+  --duration-slow: 0.6s;
+}
+
+/* ═══ Theme-scoped CSS variables ═══
+   Use var(--theme-primary) etc. in components to pick up
+   theme-aware values without needing !important overrides. */
+
+[data-theme="default"] {
+  --theme-primary: #6fa8dc;
+  --theme-accent: #a4c8e8;
+  --theme-bg: #09090b;
+  --theme-surface: #101012;
+  --theme-surface-glass: rgba(16, 16, 18, 0.6);
+  --theme-border: rgba(255, 255, 255, 0.04);
+  --theme-border-accent: rgba(111, 168, 220, 0.08);
+  --theme-glow: rgba(111, 168, 220, 0.2);
+  --theme-card-hover-border: rgba(111, 168, 220, 0.5);
+}
+
+[data-theme="midnight"] {
+  --theme-primary: #4fc3f7;
+  --theme-accent: #81d4fa;
+  --theme-bg: #070810;
+  --theme-surface: #0d0e16;
+  --theme-surface-glass: rgba(12, 14, 22, 0.6);
+  --theme-border: rgba(100, 160, 235, 0.06);
+  --theme-border-accent: rgba(100, 160, 235, 0.15);
+  --theme-glow: rgba(79, 195, 247, 0.2);
+  --theme-card-hover-border: rgba(100, 160, 235, 0.5);
+}
+
+[data-theme="sovereign"] {
+  --theme-primary: #c8a850;
+  --theme-accent: #e0c090;
+  --theme-bg: #0a0e1a;
+  --theme-surface: #0f1426;
+  --theme-surface-glass: rgba(15, 20, 38, 0.7);
+  --theme-border: rgba(200, 170, 100, 0.08);
+  --theme-border-accent: rgba(200, 170, 100, 0.15);
+  --theme-glow: rgba(200, 170, 100, 0.25);
+  --theme-card-hover-border: rgba(200, 170, 100, 0.5);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -177,9 +270,9 @@ select option { background: var(--surface); color: var(--text); }
 /* ═══ Header — Elite Glass ═══ */
 .header {
   position: sticky; top: 0; z-index: 100;
-  background: rgba(9, 9, 11, 0.65);
+  background: var(--surface-glass);
   backdrop-filter: blur(40px) saturate(1.8);
-  border-bottom: 1px solid rgba(111, 168, 220, 0.08);
+  border-bottom: 1px solid var(--border);
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4), 0 1px 0 rgba(111, 168, 220, 0.06), 0 0 80px rgba(111, 168, 220, 0.02);
   animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1);
   transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
@@ -187,19 +280,18 @@ select option { background: var(--surface); color: var(--text); }
 .header-inner {
   max-width: 1440px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 32px; gap: 16; flex-wrap: wrap;
+  padding: 12px 32px; gap: 16px; flex-wrap: wrap;
 }
-.header-logo { display: flex; align-items: center; gap: 12; }
+.header-logo { display: flex; align-items: center; gap: 12px; }
 .header-logo-icon {
   width: 32px; height: 32px;
   border-radius: 6px;
-  image-rendering: pixelated;
   box-shadow: 0 0 20px rgba(111, 168, 220, 0.3), 0 0 40px rgba(111, 168, 220, 0.1);
   animation: pixelGlow 4s ease-in-out infinite;
 }
 
 .nav-tabs {
-  display: flex; gap: 2; background: var(--border);
+  display: flex; gap: 2px; background: var(--border);
   border-radius: 12px; padding: 3px; border: 1px solid rgba(111, 168, 220, 0.06);
   backdrop-filter: var(--glass-blur);
 }
@@ -267,20 +359,24 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Ticker ═══ */
 .ticker {
-  display: flex; align-items: center; gap: 10;
-  padding: 8px 16px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px; min-width: 180px; max-width: 340px;
   background: rgba(200, 170, 100, 0.03);
   border-radius: 8px; border: 1px solid rgba(200, 170, 100, 0.06);
-  overflow: hidden; min-width: 0;
+  overflow: hidden; min-height: 32px;
+}
+.ticker .live-dot {
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.4);
 }
 .ticker-text {
-  font-family: var(--mono); font-size: 7px;
+  font-family: var(--mono); font-size: 8px; font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  letter-spacing: 0.01em;
 }
 
 /* ═══ Hero ═══ */
 .hero { position: relative; z-index: 1; max-width: 1440px; margin: 0 auto; padding: 40px 32px 24px; }
-.hero-wrap { display: flex; gap: 48; align-items: flex-start; flex-wrap: wrap; }
+.hero-wrap { display: flex; gap: 48px; align-items: flex-start; flex-wrap: wrap; }
 .hero-info { flex: 1 1 400px; }
 .hero-subtitle {
   font-family: var(--mono); font-size: 10px; color: var(--text-muted);
@@ -293,10 +389,10 @@ select option { background: var(--surface); color: var(--text); }
   image-rendering: pixelated;
 }
 .hero-desc {
-  font-family: var(--display); font-size: 8px; color: var(--text-dim);
-  line-height: 2.2; max-width: 440px; margin-bottom: 28px;
+  font-family: var(--display); font-size: 13px; color: var(--text-dim);
+  line-height: 1.7; max-width: 520px; margin-bottom: 20px; margin-top: 0;
 }
-.stats-row { display: flex; gap: 24; flex-wrap: wrap; }
+.stats-row { display: flex; gap: 16px; flex-wrap: wrap; }
 .stat-value {
   font-family: var(--display); font-size: 14px; font-weight: 700; color: var(--text);
 }
@@ -330,7 +426,7 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Gallery Toolbar ═══ */
 .toolbar {
-  display: flex; align-items: center; gap: 10;
+  display: flex; align-items: center; gap: 10px;
   padding: 18px 32px; flex-wrap: wrap;
 }
 .search-wrap { position: relative; flex: 1 1 220px; }
@@ -340,8 +436,8 @@ select option { background: var(--surface); color: var(--text); }
 }
 .search-input {
   width: 100%; font-family: var(--display); font-size: 8px;
-  padding: 10px 14px 10px 36px; background: rgba(16, 16, 18, 0.6);
-  border: 1px solid rgba(111, 168, 220, 0.06); border-radius: 12px;
+  padding: 10px 14px 10px 36px; background: var(--surface-glass);
+  border: 1px solid var(--border); border-radius: 12px;
   color: var(--text); outline: none;
   transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   backdrop-filter: var(--glass-blur);
@@ -349,8 +445,12 @@ select option { background: var(--surface); color: var(--text); }
 .search-input:focus {
   border-color: rgba(111, 168, 220, 0.25);
   box-shadow: 0 0 30px rgba(111, 168, 220, 0.08), 0 0 60px rgba(111, 168, 220, 0.03);
-  background: rgba(16, 16, 18, 0.8);
+  background: var(--surface-hover);
   transform: scale(1.01);
+}
+.search-input:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
 }
 
 .sort-select {
@@ -359,9 +459,13 @@ select option { background: var(--surface); color: var(--text); }
   border: 1px solid var(--border); border-radius: 10px;
   color: var(--text-muted); outline: none; cursor: pointer;
 }
+.sort-select:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
+}
 
 .view-toggle {
-  display: flex; gap: 2; background: var(--surface);
+  display: flex; gap: 2px; background: var(--surface);
   border-radius: 8px; padding: 3px; border: 1px solid var(--border);
 }
 .view-btn {
@@ -379,7 +483,7 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Trait Filters ═══ */
 .trait-filters {
-  display: flex; gap: 6; padding: 0 32px 12px; flex-wrap: wrap;
+  display: flex; gap: 6px; padding: 0 32px 12px; flex-wrap: wrap;
 }
 .trait-select {
   font-family: var(--mono); font-size: 11px;
@@ -390,6 +494,10 @@ select option { background: var(--surface); color: var(--text); }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='%23666' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
+}
+.trait-select:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
 }
 .trait-select.active { border-color: rgba(200, 170, 100, 0.2); color: var(--gold); }
 
@@ -403,7 +511,7 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Gallery Grid ═══ */
 .gallery-grid {
-  display: grid; gap: 16; padding: 0 32px 40px;
+  display: grid; gap: 16px; padding: 0 32px 40px;
 }
 .gallery-grid.gallery { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .gallery-grid.compact { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
@@ -413,14 +521,16 @@ select option { background: var(--surface); color: var(--text); }
   position: relative; overflow: hidden; cursor: pointer;
   background: linear-gradient(145deg, rgba(16, 16, 18, 0.85), rgba(12, 12, 14, 0.95));
   border: 1px solid rgba(111, 168, 220, 0.05);
-  transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+              background 0.5s cubic-bezier(0.16, 1, 0.3, 1);
   backdrop-filter: blur(20px) saturate(1.4);
 }
 .nft-card.gallery { border-radius: 16px; }
 .nft-card.compact { border-radius: 12px; }
 .nft-card:hover {
   border-color: rgba(111, 168, 220, 0.22);
-  transform: translateY(-10px) scale(1.03);
+  /* transform handled by framer-motion — removed CSS transform to prevent jank */
   box-shadow:
     0 24px 70px rgba(0, 0, 0, 0.7),
     0 0 50px rgba(111, 168, 220, 0.08),
@@ -429,7 +539,6 @@ select option { background: var(--surface); color: var(--text); }
   animation: rainbowBorder 6s linear infinite;
 }
 .nft-card:active {
-  transform: translateY(-4px) scale(1.01);
   transition-duration: 0.15s;
 }
 .nft-card.keyboard-focus {
@@ -448,17 +557,16 @@ select option { background: var(--surface); color: var(--text); }
 .card-image-wrap img {
   width: 100%; height: 100%; object-fit: cover;
   transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-  image-rendering: pixelated;
 }
 .nft-card:hover .card-image-wrap img { transform: scale(1.08); }
 
 .card-overlay {
   position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(transparent 60%, rgba(9, 9, 11, 0.7));
+  background: linear-gradient(transparent 60%, rgba(0, 0, 0, 0.7));
   transition: all 0.4s;
 }
 .nft-card:hover .card-overlay {
-  background: linear-gradient(transparent 30%, rgba(9, 9, 11, 0.9));
+  background: linear-gradient(transparent 30%, rgba(0, 0, 0, 0.9));
 }
 
 .card-rank-badge {
@@ -469,6 +577,18 @@ select option { background: var(--surface); color: var(--text); }
   backdrop-filter: blur(12px); letter-spacing: 0.02em;
   box-shadow: 0 2px 12px rgba(200, 170, 100, 0.1);
 }
+.card-rank-supply {
+  opacity: 0.5; font-size: 6px;
+}
+/* Top 25% rank highlight */
+.card-rank-top {
+  background: linear-gradient(135deg, rgba(200, 170, 100, 0.9), rgba(180, 140, 60, 0.85));
+  color: #0a0e1a;
+  border-color: rgba(255, 215, 0, 0.5);
+  box-shadow: 0 2px 14px rgba(200, 170, 100, 0.35), 0 0 20px rgba(255, 215, 0, 0.12);
+  text-shadow: 0 1px 2px rgba(200, 170, 100, 0.3);
+}
+.card-rank-top .card-rank-supply { opacity: 0.65; }
 
 .card-buy-wrap {
   position: absolute; bottom: 12px; left: 12px; right: 12px;
@@ -480,6 +600,7 @@ select option { background: var(--surface); color: var(--text); }
 .card-info { display: flex; justify-content: space-between; align-items: flex-start; }
 .card-name {
   font-family: var(--display); font-weight: 600; font-size: 8px; color: var(--text); letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .card-rank { font-family: var(--mono); font-size: 10px; color: var(--text-muted); margin-top: 3px; }
 .card-price {
@@ -488,26 +609,7 @@ select option { background: var(--surface); color: var(--text); }
 }
 .card-last { font-family: var(--mono); font-size: 10px; color: var(--text-faint); margin-top: 3px; }
 
-/* ═══ Skeleton ═══ */
-.skeleton {
-  background: linear-gradient(90deg, var(--surface) 25%, #181819 50%, var(--surface) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-  border-radius: 16px;
-}
-.skeleton-card {
-  border-radius: 16px; overflow: hidden;
-  border: 1px solid var(--border);
-}
-.skeleton-image { width: 100%; aspect-ratio: 1; }
-.skeleton-info { padding: 14px 16px; }
-.skeleton-line {
-  height: 12px; border-radius: 4px; margin-bottom: 8px;
-  background: linear-gradient(90deg, #151517 25%, #1a1a1c 50%, #151517 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-}
-.skeleton-line.short { width: 60%; }
+/* ═══ Skeleton — see consolidated version at end of file ═══ */
 
 /* ═══ Load More ═══ */
 .load-more-wrap {
@@ -551,8 +653,9 @@ select option { background: var(--surface); color: var(--text); }
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .modal-content {
-  background: linear-gradient(145deg, rgba(17, 17, 19, 0.95), rgba(12, 12, 14, 0.98));
-  border: 1px solid rgba(111, 168, 220, 0.1);
+  position: relative;
+  background: linear-gradient(145deg, var(--surface), var(--card));
+  border: 1px solid var(--border-gold);
   border-radius: 24px; max-width: 900px; width: 100%;
   max-height: 92vh; overflow: auto;
   display: grid; grid-template-columns: 1fr 1fr;
@@ -569,9 +672,9 @@ select option { background: var(--surface); color: var(--text); }
   to { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
 }
 .modal-image-side {
-  position: relative; background: rgba(5, 5, 8, 0.5);
+  position: relative; background: rgba(0, 0, 0, 0.3);
   display: flex; align-items: center; justify-content: center;
-  padding: 28px; border-right: 1px solid rgba(111, 168, 220, 0.06);
+  padding: 28px; border-right: 1px solid var(--border);
 }
 .modal-image-wrap {
   border-radius: 16px; overflow: hidden; width: 100%; max-width: 380px;
@@ -661,7 +764,7 @@ select option { background: var(--surface); color: var(--text); }
 }
 
 .activity-item {
-  display: flex; align-items: center; gap: 12;
+  display: flex; align-items: center; gap: 12px;
   padding: 12px 16px; border-radius: 10px;
   background: rgba(255, 255, 255, 0.012);
   border: 1px solid var(--border); transition: all 0.2s;
@@ -683,7 +786,7 @@ select option { background: var(--surface); color: var(--text); }
   gap: 1px; background: rgba(111, 168, 220, 0.06); border-radius: 16px; overflow: hidden;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
-.about-links { margin-top: 28px; display: flex; gap: 10; flex-wrap: wrap; }
+.about-links { margin-top: 28px; display: flex; gap: 10px; flex-wrap: wrap; }
 .about-link {
   font-family: var(--display); font-size: 12px; color: var(--text-dim);
   text-decoration: none; padding: 9px 18px;
@@ -707,31 +810,14 @@ select option { background: var(--surface); color: var(--text); }
 .api-badge.demo { background: rgba(251, 191, 36, 0.06); color: var(--yellow, #fbbf24); border: 1px solid rgba(251, 191, 36, 0.1); cursor: help; }
 .api-badge.fallback { background: rgba(251, 191, 36, 0.06); color: var(--yellow); border: 1px solid rgba(251, 191, 36, 0.1); }
 
-/* ═══ Empty state ═══ */
-.empty-state {
-  text-align: center; padding: 80px 32px;
-  color: var(--text-faint); font-size: 13px;
-}
+/* ═══ Empty state — see consolidated version at end of file ═══ */
 
-/* ═══ Error state ═══ */
-.error-banner {
-  margin: 0 32px 16px; padding: 12px 18px; border-radius: 10px;
-  background: rgba(255, 100, 100, 0.04); border: 1px solid rgba(255, 100, 100, 0.08);
-  font-family: var(--mono); font-size: 11px; color: var(--red);
-  display: flex; align-items: center; gap: 10;
-}
-.error-banner button {
-  margin-left: auto; font-family: var(--mono); font-size: 10px;
-  padding: 5px 12px; border-radius: 6px; cursor: pointer;
-  border: 1px solid rgba(255, 100, 100, 0.15); background: transparent;
-  color: var(--red); transition: all 0.2s;
-}
-.error-banner button:hover { background: rgba(255, 100, 100, 0.08); }
+/* ═══ Error banner — see consolidated version at end of file ═══ */
 
 /* ═══ NftImage fallback ═══ */
 .nft-placeholder {
   display: grid; place-items: center;
-  background: linear-gradient(135deg, #151517, #1a1a1e);
+  background: linear-gradient(135deg, var(--surface-hover), var(--card));
 }
 .nft-placeholder-icon {
   font-size: 32px; opacity: 0.2;
@@ -752,15 +838,48 @@ select option { background: var(--surface); color: var(--text); }
   to { opacity: 0; transform: translateY(-8px); }
 }
 .toast-container {
-  position: fixed; bottom: 24px; right: 24px; z-index: 100001;
+  position: fixed; bottom: 24px; right: 24px; z-index: 10500;
   display: flex; flex-direction: column; gap: 8px;
+  max-height: calc(100vh - 48px); overflow-y: auto; overflow-x: hidden;
+  pointer-events: none;
 }
+.toast-container > * { pointer-events: auto; }
 .toast {
   font-family: var(--display); font-size: 12px; font-weight: 500;
   padding: 14px 22px; border-radius: 12px;
-  backdrop-filter: blur(30px) saturate(1.4); animation: toastIn 0.3s ease, toastOut 0.3s ease 3s forwards;
-  max-width: 340px;
+  backdrop-filter: blur(30px) saturate(1.4); animation: toastIn 0.3s ease;
+  max-width: 380px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  display: flex; align-items: center; gap: 8px;
+}
+.toast.toast-dismissing {
+  animation: toastOut 0.3s ease forwards;
+}
+.toast-undo-btn {
+  background: none;
+  border: 1px solid rgba(255,255,255,0.2);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.toast-dismiss-btn {
+  background: none;
+  border: none;
+  color: rgba(255,255,255,0.4);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+.toast-dismiss-btn:hover {
+  color: rgba(255,255,255,0.8);
 }
 .toast-success {
   background: linear-gradient(145deg, rgba(74, 222, 128, 0.12), rgba(74, 222, 128, 0.04));
@@ -834,15 +953,22 @@ select option { background: var(--surface); color: var(--text); }
   opacity: 1; color: #f87171; background: rgba(248,113,113,0.2);
   box-shadow: 0 0 16px rgba(248,113,113,0.15);
   border-color: rgba(248,113,113,0.2);
+  animation: heartBounce 0.35s cubic-bezier(0.17, 0.89, 0.32, 1.28);
 }
 .card-fav-btn:hover { color: #f87171; box-shadow: 0 0 12px rgba(248,113,113,0.1); }
+@keyframes heartBounce {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.35); }
+  70%  { transform: scale(0.9); }
+  100% { transform: scale(1); }
+}
 
 /* ═══ Modal improvements ═══ */
 .modal-rank-badge {
   position: absolute; top: 20px; left: 20px;
   font-family: var(--mono); font-size: 10px; padding: 5px 10px;
   border-radius: 6px; background: rgba(200,170,100,0.12);
-  color: #c8a850; border: 1px solid rgba(200,170,100,0.15);
+  color: var(--gold); border: 1px solid rgba(200,170,100,0.15);
   backdrop-filter: blur(10px);
 }
 .modal-fav-btn {
@@ -859,15 +985,37 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Header improvements ═══ */
 .header-badge {
-  font-family: var(--mono); font-size: 9px; color: var(--text-muted);
-  margin-left: 8px; padding: 2px 6px;
-  border: 1px solid rgba(200,170,100,0.1); border-radius: 3px;
+  font-family: var(--pixel); font-size: 7px; color: var(--text-muted);
+  padding: 2px 6px; letter-spacing: 0.06em; line-height: 1;
+  border: 1px solid rgba(200,170,100,0.08); border-radius: 3px;
+  background: rgba(200,170,100,0.03);
+}
+
+/* ═══ Back button ═══ */
+.header-back-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 7px;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+  color: var(--text-dim); cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
+}
+.header-back-btn:hover {
+  background: rgba(111, 168, 220, 0.08);
+  color: var(--naka-blue, #6fa8dc);
+  border-color: rgba(111, 168, 220, 0.15);
+  transform: translateX(-2px);
+}
+.header-back-btn:active {
+  transform: translateX(0) scale(0.95);
+  transition-duration: 0.08s;
 }
 
 /* ═══ Hamburger ═══ */
 .hamburger {
   display: none; flex-direction: column; gap: 4px;
   background: none; border: none; cursor: pointer; padding: 8px;
+  min-width: 44px; min-height: 44px;
 }
 .hamburger-line {
   width: 18px; height: 2px; background: var(--text-dim);
@@ -916,6 +1064,54 @@ select option { background: var(--surface); color: var(--text); }
 }
 .my-collection-empty p {
   font-family: var(--display); font-size: 14px; color: var(--text-dim);
+}
+
+/* ═══ Wallet Connect Prompt (consistent across all components) ═══ */
+.wallet-connect-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 80px 32px;
+}
+.wallet-connect-icon {
+  width: 64px; height: 64px;
+  border-radius: 50%;
+  background: rgba(200, 168, 80, 0.08);
+  border: 1px solid rgba(200, 168, 80, 0.15);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--gold);
+  margin-bottom: 20px;
+}
+.wallet-connect-title {
+  font-family: var(--display);
+  font-size: 20px; font-weight: 600;
+  color: var(--text);
+  margin: 0 0 10px;
+}
+.wallet-connect-desc {
+  font-family: var(--display);
+  font-size: 14px; color: var(--text-dim);
+  max-width: 360px;
+  line-height: 1.6;
+  margin: 0 0 24px;
+}
+.wallet-connect-btn {
+  padding: 12px 32px !important;
+  font-size: 13px !important;
+}
+
+/* Midnight wallet-connect — icy blue accent */
+body.theme-midnight .wallet-connect-icon {
+  background: rgba(100, 160, 235, 0.08);
+  border-color: rgba(100, 160, 235, 0.15);
+  color: rgb(120, 180, 255);
+}
+/* Sovereign wallet-connect — gold accent */
+body.theme-sovereign .wallet-connect-icon {
+  background: rgba(200, 170, 100, 0.08);
+  border-color: rgba(200, 170, 100, 0.15);
+  color: rgb(200, 170, 100);
 }
 
 /* ═══ Analytics ═══ */
@@ -1014,7 +1210,7 @@ select option { background: var(--surface); color: var(--text); }
 .rarest-item:hover { border-color: rgba(200,170,100,0.12); }
 .rarest-rank {
   font-family: var(--mono); font-size: 10px; font-weight: 600;
-  color: #c8a850; width: 28px; height: 28px; border-radius: 6px;
+  color: var(--gold); width: 28px; height: 28px; border-radius: 6px;
   background: rgba(200,170,100,0.08); display: grid; place-items: center;
   flex-shrink: 0;
 }
@@ -1046,6 +1242,20 @@ select option { background: var(--surface); color: var(--text); }
   font-family: var(--mono); font-size: 9px; color: var(--text-muted);
   text-align: right;
 }
+.footer-tags {
+  display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+}
+.footer-tag {
+  font-family: var(--pixel); font-size: 8px; color: var(--text-muted);
+  letter-spacing: 0.05em; padding: 3px 8px;
+  border: 1px solid rgba(111, 168, 220, 0.08); border-radius: 4px;
+  background: rgba(111, 168, 220, 0.03);
+  transition: all 0.2s;
+}
+.footer-tag:hover {
+  border-color: rgba(111, 168, 220, 0.15);
+  color: var(--text-dim);
+}
 
 /* ═══ Responsive ═══ */
 @media (max-width: 900px) {
@@ -1075,15 +1285,68 @@ select option { background: var(--surface); color: var(--text); }
   .mobile-nav { display: flex; }
   .footer-inner { flex-direction: column; align-items: center; text-align: center; }
   .footer-meta { text-align: center; }
+  .footer-tags { justify-content: center; }
   .analytics-section { padding: 24px 16px 60px; }
   .my-collection-section { padding: 24px 16px 60px; }
   .listings-section { padding: 24px 16px 60px; }
   .trait-explorer { padding: 24px 16px 60px; }
   .hero-side-item { min-width: auto; }
-  .nft-marquee { display: none; }
+  .nft-marquee { padding: 10px 0; }
+  .nft-marquee .marquee-row:nth-child(2) { display: none; }
+  .marquee-item { padding: 4px 8px; }
+  .marquee-item img { width: 28px !important; height: 28px !important; }
+  .marquee-track { gap: 8px; }
 }
 
-@media (min-width: 769px) {
+/* ═══ Tablet-specific (768px–1024px) ═══ */
+@media (min-width: 768px) and (max-width: 1024px) {
+  /* Gallery: enforce 3-column grid */
+  .gallery-grid.gallery { grid-template-columns: repeat(3, 1fr); }
+  .gallery-grid.compact { grid-template-columns: repeat(4, 1fr); }
+
+  /* Stats grids: cap at 3 columns for readability */
+  .analytics-overview { grid-template-columns: repeat(3, 1fr); }
+  .listings-stats { grid-template-columns: repeat(3, 1fr); }
+
+  /* Analytics sales: keep 2-column on tablet */
+  .analytics-sales-grid { grid-template-columns: 1fr 1fr; }
+
+  /* Rarest traits: 2-column on tablet */
+  .rarest-grid { grid-template-columns: repeat(2, 1fr); }
+
+  /* Sweep calculator: tighten padding */
+  .sweep-calculator { padding: 20px; }
+  .sweep-breakdown { grid-template-columns: 1fr 1fr; }
+
+  /* Sort select: auto width on tablet (not full-width) */
+  .sort-select { width: auto; min-width: 180px; }
+
+  /* Side panels: sized to ~60% not full-width on tablet */
+
+  /* Analytics section: reduce padding for tablet */
+  .analytics-section { padding: 28px 20px 60px; }
+  .analytics-panel { padding: 20px; }
+
+  /* Nav tabs: slightly larger touch targets */
+  .nav-tab { padding: 8px 14px; }
+
+  /* Toolbar: keep horizontal layout on tablet */
+  .toolbar { flex-wrap: wrap; gap: 10px; }
+
+  /* Whale header stats: 3 columns on tablet */
+  .whale-header-stats { grid-template-columns: repeat(3, 1fr); }
+
+  /* Profile NFT grid: 3 columns */
+  .profile-nft-grid { grid-template-columns: repeat(3, 1fr); }
+
+  /* Listings grid: 3 columns */
+  .listings-grid { grid-template-columns: repeat(3, 1fr); }
+
+  /* Collection landing grid: 2 columns */
+  .collection-landing-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 768px) {
   .hamburger { display: none !important; }
   .mobile-nav { display: none !important; }
 }
@@ -1193,6 +1456,22 @@ select option { background: var(--surface); color: var(--text); }
   margin-left: 2px;
 }
 
+/* Skeleton shimmer for loading stats */
+.stat-skeleton-bar {
+  border-radius: 4px;
+  background: linear-gradient(90deg,
+    rgba(111, 168, 220, 0.06) 0%,
+    rgba(111, 168, 220, 0.12) 40%,
+    rgba(111, 168, 220, 0.06) 80%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 /* ═══ NFT Marquee ═══ */
 .nft-marquee {
   overflow: hidden; padding: 16px 0;
@@ -1213,8 +1492,12 @@ select option { background: var(--surface); color: var(--text); }
 .marquee-track {
   display: flex; gap: 12px; will-change: transform; flex-shrink: 0;
 }
-.marquee-row:nth-child(1) .marquee-track { animation: marqueeLeft 60s linear infinite; }
-.marquee-row:nth-child(2) .marquee-track { animation: marqueeRight 60s linear infinite; }
+.marquee-track.marquee-left { animation: marqueeLeft 60s linear infinite; }
+.marquee-track.marquee-right { animation: marqueeRight 60s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none !important; }
+}
 
 .marquee-item {
   display: flex; align-items: center; gap: 8px; padding: 6px 12px;
@@ -1230,7 +1513,7 @@ select option { background: var(--surface); color: var(--text); }
 }
 .marquee-item img {
   width: 36px; height: 36px; border-radius: 4px;
-  object-fit: cover; image-rendering: pixelated;
+  object-fit: cover;
 }
 .marquee-item-name {
   font-family: var(--mono); font-size: 10px; color: var(--text-dim);
@@ -1256,6 +1539,10 @@ select option { background: var(--surface); color: var(--text); }
   background: rgba(200, 170, 100, 0.1); border-radius: 2px;
   outline: none; cursor: pointer; margin: 12px 0;
 }
+.sweep-slider:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
+}
 .sweep-slider::-webkit-slider-thumb {
   -webkit-appearance: none; width: 18px; height: 18px;
   background: var(--gold); border-radius: 4px; cursor: pointer;
@@ -1266,7 +1553,7 @@ select option { background: var(--surface); color: var(--text); }
   border-radius: 4px; cursor: pointer; border: 2px solid var(--bg);
 }
 .sweep-count {
-  font-family: var(--pixel); font-size: 28px; color: #fff;
+  font-family: var(--pixel); font-size: 28px; color: var(--text);
   text-align: center; margin: 8px 0;
 }
 .sweep-breakdown {
@@ -1350,7 +1637,6 @@ select option { background: var(--surface); color: var(--text); }
 }
 .trait-nft-item img {
   width: 100%; aspect-ratio: 1; object-fit: cover;
-  image-rendering: pixelated;
 }
 .trait-nft-info {
   padding: 8px 10px;
@@ -1431,13 +1717,14 @@ select option { background: var(--surface); color: var(--text); }
 }
 .listing-card-image img {
   width: 100%; height: 100%; object-fit: cover;
-  image-rendering: pixelated; transition: transform 0.5s;
+  transition: transform 0.5s;
 }
 .listing-card:hover .listing-card-image img { transform: scale(1.06); }
 .listing-card-body { padding: 14px 16px; }
 .listing-card-name {
   font-family: var(--display); font-size: 13px; font-weight: 600;
   color: var(--text); margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .listing-card-price {
   font-family: var(--mono); font-size: 14px; font-weight: 600;
@@ -1458,10 +1745,6 @@ select option { background: var(--surface); color: var(--text); }
   background: rgba(200, 170, 100, 0.15); color: var(--gold);
 }
 .listing-btn-buy:hover { background: rgba(200, 170, 100, 0.25); }
-.listing-btn-bid {
-  background: rgba(129, 140, 248, 0.1); color: var(--purple);
-}
-.listing-btn-bid:hover { background: rgba(129, 140, 248, 0.18); }
 .listing-card-rank {
   position: absolute; top: 8px; left: 8px;
   font-family: var(--mono); font-size: 9px; padding: 3px 7px;
@@ -1547,6 +1830,10 @@ select option { background: var(--surface); color: var(--text); }
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 8px; color: var(--text); outline: none; min-width: 180px;
 }
+.activity-search:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
+}
 .activity-search:focus { border-color: rgba(200, 170, 100, 0.15); }
 
 .activity-list { display: flex; flex-direction: column; gap: 4px; }
@@ -1607,7 +1894,7 @@ select option { background: var(--surface); color: var(--text); }
   margin-bottom: 28px; flex-wrap: wrap; gap: 16px;
 }
 .favorites-title {
-  font-family: var(--pixel); font-size: 12px; color: #f87171;
+  font-family: var(--pixel); font-size: 12px; color: var(--red);
   letter-spacing: 0.06em; margin-bottom: 6px;
 }
 .favorites-subtitle {
@@ -1647,21 +1934,6 @@ select option { background: var(--surface); color: var(--text); }
 }
 
 /* ═══ NFT Compare ═══ */
-.compare-section {
-  position: relative; z-index: 1; max-width: 1440px;
-  margin: 0 auto; padding: 40px 32px 80px;
-}
-.compare-title {
-  font-family: var(--pixel); font-size: 12px; color: var(--naka-blue);
-  letter-spacing: 0.06em; margin-bottom: 6px;
-}
-.compare-subtitle {
-  font-family: var(--display); font-size: 14px; color: var(--text-dim); margin-bottom: 28px;
-}
-.compare-grid {
-  display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px;
-  align-items: start; margin-bottom: 32px;
-}
 .compare-vs {
   font-family: var(--pixel); font-size: 14px; color: var(--gold);
   align-self: center; padding: 20px 8px;
@@ -1704,6 +1976,10 @@ select option { background: var(--surface); color: var(--text); }
   padding: 10px 12px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 8px;
   color: var(--text); outline: none; margin-bottom: 6px;
+}
+.compare-search-input:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
 }
 .compare-search-result {
   display: flex; align-items: center; gap: 10px;
@@ -1772,6 +2048,10 @@ select option { background: var(--surface); color: var(--text); }
   border: 1px solid var(--border); border-radius: 10px;
   color: var(--text); outline: none;
 }
+.watchlist-search-input:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
+}
 .watchlist-search-input:focus { border-color: rgba(200, 170, 100, 0.15); }
 .watchlist-search-results {
   max-width: 400px; margin-top: 4px;
@@ -1811,7 +2091,7 @@ select option { background: var(--surface); color: var(--text); }
   cursor: pointer; overflow: hidden;
 }
 .watchlist-card-image img {
-  width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated;
+  width: 100%; height: 100%; object-fit: cover;
 }
 .watchlist-card-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .watchlist-card-top {
@@ -1836,6 +2116,10 @@ select option { background: var(--surface); color: var(--text); }
   padding: 6px 8px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px;
   color: var(--text); outline: none; margin-top: 3px;
+}
+.watchlist-target-input:focus-visible, .watchlist-note-input:focus-visible {
+  outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
 }
 .watchlist-target-input:focus, .watchlist-note-input:focus {
   border-color: rgba(200, 170, 100, 0.15);
@@ -1921,7 +2205,7 @@ select option { background: var(--surface); color: var(--text); }
 }
 .team-avatar {
   width: 48px; height: 48px; border-radius: 10px;
-  background: linear-gradient(135deg, var(--naka-blue), var(--purple), #5a8fc0);
+  background: linear-gradient(135deg, var(--naka-blue), var(--purple), var(--naka-sky));
   display: grid; place-items: center;
   font-family: var(--pixel); font-size: 14px; color: var(--bg);
   flex-shrink: 0;
@@ -1958,20 +2242,17 @@ select option { background: var(--surface); color: var(--text); }
 
 /* ═══ Responsive for new sections ═══ */
 @media (max-width: 900px) {
-  .compare-grid { grid-template-columns: 1fr; }
   .compare-vs { text-align: center; padding: 8px; }
   .watchlist-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
   .activity-section { padding: 24px 16px 60px; }
   .favorites-section { padding: 24px 16px 60px; }
-  .compare-section { padding: 24px 16px 60px; }
   .watchlist-section { padding: 24px 16px 60px; }
   .activity-row { flex-wrap: wrap; gap: 6px; }
   .activity-parties { display: none; }
   .activity-marketplace { display: none; }
   .watchlist-card { grid-template-columns: 80px 1fr; }
-  .compare-grid { gap: 12px; }
 }
 
 /* ═══ Premium Glow Animations ═══ */
@@ -1989,11 +2270,7 @@ select option { background: var(--surface); color: var(--text); }
   100% { background-position: 0% 50%; }
 }
 
-/* Premium section dividers */
-.hero-divider {
-  height: 1px; margin-top: 32px;
-  background: linear-gradient(90deg, transparent, rgba(111, 168, 220, 0.12) 30%, rgba(200, 170, 100, 0.08) 70%, transparent);
-}
+/* Premium section dividers — hero-divider defined earlier */
 
 /* Premium focus states for all inputs */
 input:focus, select:focus, textarea:focus {
@@ -2021,7 +2298,7 @@ input:focus, select:focus, textarea:focus {
 /* Premium NftImage placeholder */
 .nft-placeholder {
   display: grid; place-items: center;
-  background: linear-gradient(145deg, #151517, #1a1a1e);
+  background: linear-gradient(145deg, var(--surface-hover), var(--card));
   position: relative; overflow: hidden;
 }
 .nft-placeholder::after {
@@ -2037,16 +2314,12 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 12px rgba(111, 168, 220, 0.08);
 }
 
-/* Premium skeleton loading */
-.skeleton {
-  background: linear-gradient(90deg, rgba(16, 16, 18, 0.8) 25%, rgba(111, 168, 220, 0.04) 50%, rgba(16, 16, 18, 0.8) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.8s infinite;
-}
+/* Premium skeleton — see consolidated version at end of file */
 
 /* Premium card-info text */
 .card-name {
   font-family: var(--display); font-weight: 600; color: var(--text); letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
 /* Premium listing action buttons */
@@ -2058,14 +2331,6 @@ input:focus, select:focus, textarea:focus {
   background: linear-gradient(145deg, rgba(200, 170, 100, 0.28), rgba(200, 170, 100, 0.15));
   box-shadow: 0 0 16px rgba(200, 170, 100, 0.08);
 }
-.listing-btn-bid {
-  background: linear-gradient(145deg, rgba(129, 140, 248, 0.12), rgba(129, 140, 248, 0.04));
-  color: var(--purple); border: 1px solid rgba(129, 140, 248, 0.1);
-}
-.listing-btn-bid:hover {
-  background: linear-gradient(145deg, rgba(129, 140, 248, 0.2), rgba(129, 140, 248, 0.1));
-  box-shadow: 0 0 16px rgba(129, 140, 248, 0.08);
-}
 
 /* Premium rarest items */
 .rarest-item {
@@ -2076,277 +2341,6 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 4px 16px rgba(200, 170, 100, 0.04);
 }
 
-/* ═══════════════════════════════════════════════════════
-   NEW FEATURE STYLES — Shopping Cart, Bid Manager,
-   Price Alerts, Chat, Theater, Theme, Whale Intel, etc.
-   ═══════════════════════════════════════════════════════ */
-
-/* ═══ Shopping Cart Drawer ═══ */
-.cart-overlay {
-  position: fixed; inset: 0; z-index: 8000;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
-  animation: fadeIn 0.2s ease;
-}
-.cart-drawer {
-  position: fixed; top: 0; right: 0; bottom: 0;
-  width: 400px; max-width: 92vw; z-index: 8001;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
-  display: flex; flex-direction: column;
-  animation: slideFromRight 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-@keyframes slideFromRight {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
-}
-.cart-header {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 20px 24px;
-  border-bottom: 1px solid var(--border);
-}
-.cart-header h3 {
-  font-family: var(--display); font-size: 16px; font-weight: 600;
-  color: var(--text); letter-spacing: -0.02em;
-}
-.cart-items {
-  flex: 1; overflow-y: auto; padding: 12px;
-}
-.cart-item {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px; border-radius: 10px;
-  background: var(--border);
-  border: 1px solid var(--border);
-  margin-bottom: 8px;
-  transition: background 0.2s;
-}
-.cart-item:hover { background: var(--surface-hover); }
-.cart-item-img { width: 56px; height: 56px; border-radius: 6px; overflow: hidden; flex-shrink: 0; }
-.cart-item-info { flex: 1; min-width: 0; }
-.cart-item-name {
-  font-family: var(--display); font-size: 13px; font-weight: 600;
-  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.cart-item-price {
-  font-family: var(--mono); font-size: 12px; color: var(--gold); margin-top: 2px;
-}
-.cart-item-remove {
-  background: none; border: none; color: var(--text-muted);
-  cursor: pointer; padding: 4px; font-size: 16px;
-  transition: color 0.2s;
-}
-.cart-item-remove:hover { color: var(--red); }
-.cart-footer {
-  padding: 16px 24px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-.cart-total {
-  display: flex; justify-content: space-between; align-items: center;
-  margin-bottom: 12px;
-}
-.cart-total-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.08em; }
-.cart-total-value { font-family: var(--display); font-size: 20px; font-weight: 700; color: var(--text); }
-.cart-empty {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 60px 20px; color: var(--text-muted); text-align: center;
-}
-.cart-empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.3; }
-.cart-gas-savings {
-  font-family: var(--mono); font-size: 10px; color: var(--green);
-  text-align: center; margin-top: 8px; letter-spacing: 0.04em;
-}
-
-/* ═══ Bid Manager ═══ */
-.bid-section {
-  max-width: 1200px; margin: 0 auto;
-  padding: 32px 32px 80px;
-}
-.bid-tabs {
-  display: flex; gap: 4px; margin-bottom: 24px;
-  border-bottom: 1px solid var(--border); padding-bottom: 12px;
-}
-.bid-tab-btn {
-  font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em;
-  padding: 8px 20px; border-radius: 8px;
-  background: transparent; border: 1px solid transparent;
-  color: var(--text-dim); cursor: pointer;
-  transition: all 0.2s;
-}
-.bid-tab-btn:hover { color: var(--text); background: var(--border); }
-.bid-tab-btn.active {
-  color: var(--naka-blue); background: rgba(111, 168, 220, 0.06);
-  border-color: rgba(111, 168, 220, 0.12);
-}
-.bid-card {
-  display: flex; align-items: center; gap: 16px;
-  padding: 16px; border-radius: 12px;
-  background: var(--surface); border: 1px solid var(--border);
-  margin-bottom: 8px;
-  transition: border-color 0.2s, background 0.2s;
-}
-.bid-card:hover { border-color: rgba(111, 168, 220, 0.1); background: var(--surface-hover); }
-.bid-card-img { width: 64px; height: 64px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-.bid-card-info { flex: 1; min-width: 0; }
-.bid-card-title {
-  font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--text);
-}
-.bid-card-meta {
-  font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-top: 4px;
-}
-.bid-card-price {
-  font-family: var(--display); font-size: 18px; font-weight: 700; color: var(--gold);
-  white-space: nowrap;
-}
-.bid-card-actions { display: flex; gap: 6px; }
-.bid-btn-cancel {
-  font-family: var(--mono); font-size: 10px; padding: 6px 14px;
-  border-radius: 6px; cursor: pointer;
-  background: rgba(255, 100, 100, 0.08); border: 1px solid rgba(255, 100, 100, 0.15);
-  color: var(--red); transition: all 0.2s;
-}
-.bid-btn-cancel:hover { background: rgba(255, 100, 100, 0.15); }
-.bid-btn-accept {
-  font-family: var(--mono); font-size: 10px; padding: 6px 14px;
-  border-radius: 6px; cursor: pointer;
-  background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.15);
-  color: var(--green); transition: all 0.2s;
-}
-.bid-btn-accept:hover { background: rgba(74, 222, 128, 0.15); }
-
-/* ═══ Price Alerts ═══ */
-.alerts-section {
-  max-width: 900px; margin: 0 auto;
-  padding: 32px 32px 80px;
-}
-.alert-form {
-  display: flex; gap: 8px; align-items: flex-end;
-  padding: 20px; border-radius: 12px;
-  background: var(--surface); border: 1px solid var(--border);
-  margin-bottom: 24px; flex-wrap: wrap;
-}
-.alert-form label {
-  font-family: var(--mono); font-size: 10px; color: var(--text-dim);
-  letter-spacing: 0.08em; display: block; margin-bottom: 6px;
-}
-.alert-form input, .alert-form select {
-  font-family: var(--mono); font-size: 12px;
-  background: var(--bg); border: 1px solid var(--border);
-  color: var(--text); border-radius: 8px; padding: 8px 12px;
-  width: 100%;
-}
-.alert-card {
-  display: flex; align-items: center; gap: 12px;
-  padding: 14px 16px; border-radius: 10px;
-  background: var(--surface); border: 1px solid var(--border);
-  margin-bottom: 6px;
-}
-.alert-direction {
-  font-family: var(--mono); font-size: 12px; font-weight: 600;
-  padding: 4px 10px; border-radius: 6px;
-}
-.alert-direction.above { color: var(--green); background: rgba(74, 222, 128, 0.08); }
-.alert-direction.below { color: var(--red); background: rgba(255, 100, 100, 0.08); }
-.alert-token-name { font-family: var(--display); font-size: 13px; color: var(--text); flex: 1; }
-.alert-price { font-family: var(--mono); font-size: 13px; color: var(--gold); }
-.alert-remove {
-  background: none; border: none; color: var(--text-muted);
-  cursor: pointer; font-size: 14px; padding: 4px;
-}
-.alert-remove:hover { color: var(--red); }
-
-/* ═══ Community Chat ═══ */
-.chat-section {
-  max-width: 800px; margin: 0 auto;
-  padding: 32px 32px 80px;
-}
-.chat-feed-tabs {
-  display: flex; gap: 4px; margin-bottom: 16px;
-}
-.chat-feed-tab {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
-  padding: 6px 16px; border-radius: 20px;
-  background: transparent; border: 1px solid var(--border);
-  color: var(--text-dim); cursor: pointer; transition: all 0.2s;
-}
-.chat-feed-tab.active {
-  color: var(--naka-blue); background: rgba(111, 168, 220, 0.06);
-  border-color: rgba(111, 168, 220, 0.15);
-}
-.chat-messages {
-  max-height: 500px; overflow-y: auto;
-  padding: 8px 0; margin-bottom: 16px;
-}
-.chat-bubble {
-  padding: 14px 16px; border-radius: 12px;
-  background: var(--surface); border: 1px solid var(--border);
-  margin-bottom: 8px;
-  backdrop-filter: var(--glass-blur);
-  transition: border-color 0.2s;
-}
-.chat-bubble:hover { border-color: rgba(111, 168, 220, 0.08); }
-.chat-bubble-header {
-  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
-}
-.chat-bubble-author {
-  font-family: var(--mono); font-size: 11px; color: var(--naka-blue);
-}
-.chat-bubble-time {
-  font-family: var(--mono); font-size: 10px; color: var(--text-muted); margin-left: auto;
-}
-.chat-bubble-tag {
-  font-family: var(--mono); font-size: 9px; letter-spacing: 0.06em;
-  padding: 2px 8px; border-radius: 10px;
-}
-.chat-bubble-tag.alpha {
-  color: var(--gold); background: rgba(200, 170, 100, 0.08);
-  border: 1px solid rgba(200, 170, 100, 0.1);
-}
-.chat-bubble-tag.discussion {
-  color: var(--purple); background: rgba(129, 140, 248, 0.08);
-  border: 1px solid rgba(129, 140, 248, 0.1);
-}
-.chat-bubble-text {
-  font-family: var(--display); font-size: 13px; color: var(--text);
-  line-height: 1.5;
-}
-.chat-bubble-actions {
-  display: flex; gap: 12px; margin-top: 8px;
-}
-.chat-like-btn {
-  font-family: var(--mono); font-size: 11px; color: var(--text-muted);
-  background: none; border: none; cursor: pointer;
-  display: flex; align-items: center; gap: 4px;
-  transition: color 0.2s;
-}
-.chat-like-btn:hover, .chat-like-btn.liked { color: var(--red); }
-.chat-input-area {
-  display: flex; gap: 8px; align-items: flex-end;
-}
-.chat-input {
-  flex: 1; font-family: var(--display); font-size: 13px;
-  background: var(--surface); border: 1px solid var(--border);
-  color: var(--text); border-radius: 12px; padding: 12px 16px;
-  resize: none; min-height: 44px; max-height: 120px;
-}
-.chat-send-btn {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
-  padding: 12px 20px; border-radius: 12px; cursor: pointer;
-  background: linear-gradient(145deg, rgba(111, 168, 220, 0.15), rgba(111, 168, 220, 0.06));
-  border: 1px solid rgba(111, 168, 220, 0.15);
-  color: var(--naka-blue); transition: all 0.2s; white-space: nowrap;
-}
-.chat-send-btn:hover {
-  background: linear-gradient(145deg, rgba(111, 168, 220, 0.25), rgba(111, 168, 220, 0.1));
-  box-shadow: 0 0 16px rgba(111, 168, 220, 0.08);
-}
-.chat-char-count {
-  font-family: var(--mono); font-size: 10px; color: var(--text-muted);
-  text-align: right; margin-top: 4px;
-}
-.chat-char-count.warn { color: var(--yellow); }
-.chat-char-count.over { color: var(--red); }
 
 /* ═══ Whale Intelligence ═══ */
 .whale-section {
@@ -2375,8 +2369,15 @@ input:focus, select:focus, textarea:focus {
   animation: pulse 1.5s infinite;
   margin-right: 8px; vertical-align: middle;
 }
+.whale-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
 .whale-table {
   width: 100%; border-collapse: separate; border-spacing: 0;
+  min-width: 600px;
 }
 .whale-table th {
   font-family: var(--mono); font-size: 10px; color: var(--text-muted);
@@ -2403,31 +2404,11 @@ input:focus, select:focus, textarea:focus {
   transition: width 0.6s ease;
 }
 
-/* ═══ On-Chain Profile ═══ */
-.profile-overlay {
-  position: fixed; inset: 0; z-index: 7500;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-  animation: fadeIn 0.2s ease;
-}
-.profile-panel {
-  position: fixed; top: 0; right: 0; bottom: 0;
-  width: 420px; max-width: 92vw; z-index: 7501;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
-  display: flex; flex-direction: column;
-  animation: slideFromRight 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  overflow-y: auto;
-}
-.profile-header {
-  padding: 24px; border-bottom: 1px solid var(--border);
-}
 .profile-avatar {
   width: 64px; height: 64px; border-radius: 50%;
   background: linear-gradient(135deg, var(--naka-blue), var(--gold));
   display: grid; place-items: center;
-  font-family: var(--pixel); font-size: 14px; color: #fff;
+  font-family: var(--pixel); font-size: 14px; color: var(--text);
   margin-bottom: 12px;
 }
 .profile-ens {
@@ -2463,122 +2444,6 @@ input:focus, select:focus, textarea:focus {
 }
 .profile-nft-thumb:hover { transform: scale(1.05); }
 
-/* ═══ Create Listing Modal ═══ */
-.listing-modal-overlay {
-  position: fixed; inset: 0; z-index: 9000;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(6px);
-  display: grid; place-items: center;
-  animation: fadeIn 0.2s ease;
-}
-.listing-modal {
-  width: 480px; max-width: 92vw; max-height: 90vh;
-  overflow-y: auto; border-radius: 16px;
-  background: var(--surface); border: 1px solid var(--border);
-  box-shadow: var(--premium-shadow);
-  animation: slideIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.listing-modal-header {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 20px 24px;
-  border-bottom: 1px solid var(--border);
-}
-.listing-modal-header h3 {
-  font-family: var(--display); font-size: 16px; font-weight: 600; color: var(--text);
-}
-.listing-modal-body { padding: 24px; }
-.listing-field { margin-bottom: 20px; }
-.listing-field label {
-  font-family: var(--mono); font-size: 10px; color: var(--text-dim);
-  letter-spacing: 0.08em; display: block; margin-bottom: 8px;
-}
-.listing-field input {
-  font-family: var(--mono); font-size: 14px;
-  background: var(--bg); border: 1px solid var(--border);
-  color: var(--text); border-radius: 10px; padding: 12px 16px;
-  width: 100%;
-}
-.listing-fee-breakdown {
-  background: var(--border); border-radius: 10px;
-  padding: 14px 16px; margin-top: 16px;
-}
-.listing-fee-row {
-  display: flex; justify-content: space-between;
-  font-family: var(--mono); font-size: 11px;
-  color: var(--text-dim); margin-bottom: 6px;
-}
-.listing-fee-row.total {
-  color: var(--text); font-weight: 600;
-  border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px;
-}
-
-/* ═══ Virtual Gallery Grid ═══ */
-.virtual-grid-container {
-  position: relative; width: 100%;
-}
-.virtual-grid-inner {
-  position: relative; width: 100%;
-}
-.virtual-grid-row {
-  position: absolute; left: 0; right: 0;
-  display: flex; gap: 12px; padding: 0 12px;
-}
-.virtual-card {
-  flex: 1; min-width: 0;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 12px; overflow: hidden;
-  cursor: pointer; transition: border-color 0.2s, transform 0.2s;
-}
-.virtual-card:hover {
-  border-color: rgba(111, 168, 220, 0.12);
-  transform: translateY(-2px);
-}
-.virtual-card-img {
-  width: 100%; aspect-ratio: 1; overflow: hidden;
-  position: relative;
-}
-.virtual-card-cart-btn {
-  position: absolute; bottom: 8px; right: 8px;
-  font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
-  padding: 6px 12px; border-radius: 8px;
-  background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(111, 168, 220, 0.2);
-  color: var(--naka-blue); cursor: pointer;
-  opacity: 0; transition: opacity 0.2s;
-  backdrop-filter: blur(8px);
-}
-.virtual-card:hover .virtual-card-cart-btn { opacity: 1; }
-.virtual-card-cart-btn:hover {
-  background: rgba(111, 168, 220, 0.15);
-}
-.virtual-card-cart-btn.in-cart {
-  color: var(--gold); border-color: rgba(200, 170, 100, 0.2);
-  opacity: 1;
-}
-.virtual-card-info {
-  padding: 10px 12px;
-}
-.virtual-card-name {
-  font-family: var(--display); font-size: 12px; font-weight: 600;
-  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.virtual-card-meta {
-  display: flex; justify-content: space-between; align-items: center; margin-top: 4px;
-}
-.virtual-card-rank {
-  font-family: var(--mono); font-size: 10px; color: var(--text-dim);
-}
-.virtual-card-price {
-  font-family: var(--mono); font-size: 11px; color: var(--gold);
-}
-.virtual-card-fav {
-  position: absolute; top: 8px; right: 8px;
-  background: rgba(0, 0, 0, 0.6); border: none;
-  color: var(--text-muted); font-size: 16px;
-  width: 28px; height: 28px; border-radius: 50%;
-  cursor: pointer; display: grid; place-items: center;
-  backdrop-filter: blur(8px); transition: color 0.2s;
-}
-.virtual-card-fav.active { color: var(--red); }
 
 /* ═══ Theme System Overrides ═══ */
 
@@ -2589,6 +2454,7 @@ body.theme-midnight {
 }
 /* Midnight header — icy blue trim */
 body.theme-midnight .header {
+  background: rgba(7, 8, 16, 0.85) !important;
   border-bottom: 2px solid rgba(100, 160, 235, 0.35) !important;
   box-shadow: 0 2px 16px rgba(80, 140, 220, 0.1), 0 0 30px rgba(80, 140, 220, 0.04) !important;
 }
@@ -2733,24 +2599,10 @@ body.theme-midnight .back-to-top:hover {
   border-color: rgba(100, 170, 255, 0.6) !important;
   box-shadow: 0 8px 35px rgba(80, 150, 240, 0.15), 0 0 50px rgba(80, 150, 240, 0.06) !important;
 }
-/* Midnight tabs */
 body.theme-midnight .activity-filter-btn.active {
   background: rgba(80, 150, 240, 0.1) !important;
   color: rgb(120, 180, 255) !important;
   border-color: rgba(100, 160, 235, 0.25) !important;
-}
-body.theme-midnight .bid-tab-btn.active {
-  border-color: rgb(100, 160, 235) !important;
-  color: rgb(120, 180, 255) !important;
-}
-body.theme-midnight .chat-feed-tab.active {
-  border-color: rgb(100, 160, 235) !important;
-  color: rgb(120, 180, 255) !important;
-}
-/* Midnight listing modal */
-body.theme-midnight .listing-modal {
-  border: 2px solid rgba(100, 160, 235, 0.5) !important;
-  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8), 0 0 50px rgba(80, 150, 240, 0.15) !important;
 }
 /* Midnight scrollbar */
 body.theme-midnight ::-webkit-scrollbar-thumb {
@@ -2768,7 +2620,8 @@ body.theme-midnight {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
 }
-body.theme-midnight .nft-card::before {
+body.theme-midnight .nft-card::before,
+body.theme-midnight .listing-card::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -2780,24 +2633,277 @@ body.theme-midnight .nft-card::before {
   pointer-events: none;
   transition: opacity 0.3s;
 }
-body.theme-midnight .nft-card:hover::before {
+body.theme-midnight .nft-card:hover::before,
+body.theme-midnight .listing-card:hover::before {
   opacity: 1;
   animation: iceShimmer 1.5s ease-in-out;
+}
+/* Midnight — buttons with gold accents → icy blue */
+body.theme-midnight .btn-primary {
+  background: linear-gradient(135deg, #4fc3f7, #39a0d4, #2d8abf) !important;
+  box-shadow: 0 4px 20px rgba(79, 195, 247, 0.25), 0 0 40px rgba(79, 195, 247, 0.08) !important;
+}
+body.theme-midnight .btn-primary:hover {
+  box-shadow: 0 10px 45px rgba(79, 195, 247, 0.45), 0 0 70px rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .btn-buy-quick {
+  background: rgba(79, 195, 247, 0.9) !important;
+}
+body.theme-midnight .btn-buy-quick:hover {
+  background: rgba(79, 195, 247, 1) !important;
+}
+/* Midnight — view toggles, trait selects, filters */
+body.theme-midnight .view-btn.active {
+  background: rgba(79, 195, 247, 0.08) !important;
+}
+body.theme-midnight .trait-select.active {
+  border-color: rgba(79, 195, 247, 0.2) !important;
+}
+body.theme-midnight .mobile-nav-item.active {
+  background: rgba(79, 195, 247, 0.06) !important;
+}
+/* Midnight — card rank label */
+body.theme-midnight .card-rank-label {
+  border-color: rgba(79, 195, 247, 0.25) !important;
+  background: rgba(79, 195, 247, 0.03) !important;
+}
+body.theme-midnight .card-rank-label:hover {
+  background: rgba(79, 195, 247, 0.08) !important;
+  border-color: rgba(79, 195, 247, 0.2) !important;
+}
+body.theme-midnight .card-checkbox {
+  border-color: rgba(79, 195, 247, 0.2) !important;
+}
+/* Midnight — meta/about/modal panels */
+body.theme-midnight .meta-cell {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.04), rgba(79, 195, 247, 0.01)) !important;
+}
+body.theme-midnight .meta-grid {
+  border: 1px solid rgba(79, 195, 247, 0.08) !important;
+}
+body.theme-midnight .trait-cell {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.03), rgba(100, 160, 235, 0.01)) !important;
+}
+body.theme-midnight .ext-link:hover {
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .about-link {
+  border-color: rgba(79, 195, 247, 0.08) !important;
+}
+body.theme-midnight .about-link:hover {
+  border-color: rgba(79, 195, 247, 0.2) !important;
+}
+/* Midnight — hero stat badges */
+body.theme-midnight .hero-stat-badge {
+  background: linear-gradient(145deg, rgba(100, 160, 235, 0.1), rgba(79, 195, 247, 0.04)) !important;
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .holder-badge-mobile {
+  background: rgba(79, 195, 247, 0.12) !important;
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+/* Midnight — hero/listing tags */
+body.theme-midnight .hero-tag {
+  background: rgba(79, 195, 247, 0.08) !important;
+  border-color: rgba(79, 195, 247, 0.12) !important;
+}
+body.theme-midnight .hero-tag.active {
+  background: rgba(79, 195, 247, 0.12) !important;
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .listing-tag {
+  background: rgba(79, 195, 247, 0.08) !important;
+  border-color: rgba(79, 195, 247, 0.12) !important;
+}
+body.theme-midnight .listing-btn-buy {
+  background: rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .listing-btn-buy:hover {
+  background: rgba(79, 195, 247, 0.25) !important;
+}
+/* Midnight — activity search */
+body.theme-midnight .activity-search:focus {
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+/* Midnight — watchlist/compare/trait panels */
+body.theme-midnight .watchlist-add-btn {
+  border-color: rgba(79, 195, 247, 0.15) !important;
+  background: rgba(79, 195, 247, 0.06) !important;
+}
+body.theme-midnight .watchlist-add-btn:hover {
+  background: rgba(79, 195, 247, 0.1) !important;
+}
+body.theme-midnight .trait-back-btn {
+  border-color: rgba(79, 195, 247, 0.1) !important;
+  background: rgba(79, 195, 247, 0.04) !important;
+}
+body.theme-midnight .trait-back-btn:hover {
+  background: rgba(79, 195, 247, 0.08) !important;
+}
+body.theme-midnight .trait-count-badge {
+  background: rgba(79, 195, 247, 0.1) !important;
+  border-color: rgba(79, 195, 247, 0.15) !important;
+}
+body.theme-midnight .compare-slot {
+  border-color: rgba(79, 195, 247, 0.1) !important;
+}
+body.theme-midnight .compare-slot:hover,
+body.theme-midnight .compare-slot.active {
+  border-color: rgba(79, 195, 247, 0.2) !important;
+  background: rgba(79, 195, 247, 0.02) !important;
+}
+body.theme-midnight .compare-change-btn {
+  border-color: rgba(79, 195, 247, 0.1) !important;
+}
+body.theme-midnight .compare-change-btn:hover {
+  background: rgba(79, 195, 247, 0.06) !important;
+}
+/* Midnight — cart checkout */
+body.theme-midnight .cart-checkout-btn {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.18), rgba(79, 195, 247, 0.08)) !important;
+  border-color: rgba(79, 195, 247, 0.12) !important;
+}
+body.theme-midnight .cart-checkout-btn:hover {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.28), rgba(79, 195, 247, 0.15)) !important;
+}
+/* Midnight — profile/chat badges */
+body.theme-midnight .profile-badge {
+  background: rgba(79, 195, 247, 0.06) !important;
+  border-color: rgba(79, 195, 247, 0.1) !important;
+}
+body.theme-midnight .chat-tag {
+  background: rgba(79, 195, 247, 0.08) !important;
+  border-color: rgba(79, 195, 247, 0.1) !important;
+}
+/* Midnight — ::selection */
+body.theme-midnight ::selection {
+  background: rgba(79, 195, 247, 0.25);
+}
+/* Midnight — whale progress bar */
+body.theme-midnight .whale-bar-fill {
+  background: linear-gradient(90deg, #4fc3f7, #81d4fa) !important;
+}
+/* Midnight — nft marquee fades */
+body.theme-midnight .nft-marquee::before {
+  background: linear-gradient(90deg, #070810, transparent) !important;
+}
+body.theme-midnight .nft-marquee::after {
+  background: linear-gradient(-90deg, #070810, transparent) !important;
+}
+
+/* Midnight listing cards (Floor tab) — icy blue frame */
+body.theme-midnight .listing-card {
+  border: 2px solid rgba(100, 160, 235, 0.4) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(100, 170, 255, 0.15),
+    0 0 14px rgba(80, 140, 220, 0.12),
+    0 2px 8px rgba(0, 0, 0, 0.3) !important;
+}
+body.theme-midnight .listing-card:hover {
+  border-color: rgba(120, 180, 255, 0.7) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(120, 180, 255, 0.3),
+    0 0 40px rgba(80, 150, 240, 0.25),
+    0 24px 70px rgba(0, 0, 0, 0.7) !important;
+}
+body.theme-midnight .listing-card-image {
+  border-bottom: 2px solid rgba(100, 160, 235, 0.25);
+}
+body.theme-midnight .listing-card-rank {
+  background: linear-gradient(135deg, rgba(80, 150, 240, 0.9), rgba(60, 120, 200, 0.85)) !important;
+  color: #fff !important;
+}
+body.theme-midnight .listing-card-name {
+  color: var(--text);
+}
+body.theme-midnight .listing-card-price {
+  color: rgb(120, 180, 255) !important;
+  text-shadow: 0 0 10px rgba(80, 150, 240, 0.3);
+}
+
+/* Midnight watchlist cards — icy blue frame */
+body.theme-midnight .watchlist-card {
+  border: 2px solid rgba(100, 160, 235, 0.3) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(100, 170, 255, 0.12),
+    0 0 12px rgba(80, 140, 220, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.3) !important;
+}
+body.theme-midnight .watchlist-card:hover {
+  border-color: rgba(120, 180, 255, 0.6) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(120, 180, 255, 0.2),
+    0 0 30px rgba(80, 150, 240, 0.2),
+    0 12px 40px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Midnight hero — icy blue frame on featured NFT */
+body.theme-midnight .hero-feature {
+  border: 2px solid rgba(100, 160, 235, 0.45) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(100, 170, 255, 0.2),
+    0 0 20px rgba(80, 150, 240, 0.15),
+    0 0 6px rgba(100, 170, 255, 0.1) !important;
+}
+body.theme-midnight .hero-side-item {
+  border: 1px solid rgba(100, 160, 235, 0.25) !important;
+}
+body.theme-midnight .hero-side-item:hover {
+  border-color: rgba(120, 180, 255, 0.5) !important;
+  background: rgba(80, 150, 240, 0.06) !important;
+}
+body.theme-midnight .hero-side-item.active {
+  border-color: rgba(120, 180, 255, 0.6) !important;
+  box-shadow: 0 0 15px rgba(80, 150, 240, 0.2) !important;
+}
+
+/* Midnight marquee items — icy blue trim */
+body.theme-midnight .marquee-item {
+  border: 1px solid rgba(100, 160, 235, 0.25) !important;
+}
+body.theme-midnight .marquee-item:hover {
+  border-color: rgba(120, 180, 255, 0.5) !important;
+  box-shadow: 0 0 12px rgba(80, 150, 240, 0.15) !important;
+}
+
+/* Midnight whale cards — icy blue trim */
+body.theme-midnight .whale-card {
+  border-color: rgba(100, 160, 235, 0.12) !important;
+}
+body.theme-midnight .whale-card:hover {
+  background: linear-gradient(145deg, rgba(80, 150, 240, 0.04), rgba(80, 150, 240, 0.02)) !important;
+  border-color: rgba(100, 160, 235, 0.25) !important;
+  box-shadow: 0 4px 20px rgba(80, 150, 240, 0.08) !important;
+}
+
+/* Midnight activity items — icy blue hover */
+body.theme-midnight .activity-item:hover {
+  border-color: rgba(100, 160, 235, 0.1) !important;
+}
+
+body.theme-midnight .profile-badge.whale {
+  color: rgb(120, 180, 255) !important;
+  background: rgba(80, 150, 240, 0.06) !important;
+  border-color: rgba(100, 160, 235, 0.1) !important;
+}
+
+
+/* Midnight ::selection already defined above */
+
+/* Midnight focus-visible — icy blue outline */
+body.theme-midnight *:focus-visible {
+  outline-color: rgb(120, 180, 255) !important;
+}
+
+/* Midnight skip-nav — icy blue accent */
+body.theme-midnight .skip-nav {
+  background: rgb(79, 195, 247) !important;
+  color: #070810 !important;
 }
 
 body.theme-sovereign {
   box-shadow: inset 0 0 180px rgba(200, 170, 100, 0.06),
               inset 0 0 60px rgba(200, 170, 100, 0.03);
-}
-body.theme-sovereign .header {
-  background: rgba(14, 10, 24, 0.95);
-  border-bottom-color: rgba(200, 170, 100, 0.12);
-  box-shadow: 0 1px 20px rgba(200, 170, 100, 0.04);
-}
-body.theme-sovereign .nav-tab.active {
-  color: var(--gold);
-  border-color: rgba(200, 170, 100, 0.2);
-  text-shadow: 0 0 12px rgba(200, 170, 100, 0.3);
 }
 /* Sovereign NFT cards — gold frame */
 body.theme-sovereign .nft-card {
@@ -2843,7 +2949,7 @@ body.theme-sovereign .card-footer {
   background: linear-gradient(180deg, rgba(200, 170, 100, 0.03), transparent);
 }
 body.theme-sovereign .card-name {
-  color: #e8dcc8;
+  color: var(--text);
 }
 body.theme-sovereign .card-price {
   color: rgb(200, 170, 100) !important;
@@ -2856,6 +2962,7 @@ body.theme-sovereign .card-fav-btn.active {
 
 /* Sovereign header — gold trim */
 body.theme-sovereign .header {
+  background: rgba(14, 10, 24, 0.95);
   border-bottom: 2px solid rgba(200, 170, 100, 0.5) !important;
   box-shadow: 0 2px 20px rgba(200, 170, 100, 0.12), 0 0 40px rgba(200, 170, 100, 0.05) !important;
 }
@@ -2969,26 +3076,12 @@ body.theme-sovereign .back-to-top:hover {
   box-shadow: 0 8px 35px rgba(200, 170, 100, 0.2), 0 0 50px rgba(200, 170, 100, 0.08) !important;
 }
 
-/* Sovereign activity & tab buttons — gold */
 body.theme-sovereign .activity-filter-btn.active {
   background: rgba(200, 170, 100, 0.12) !important;
   color: rgb(200, 170, 100) !important;
   border-color: rgba(200, 170, 100, 0.3) !important;
 }
-body.theme-sovereign .bid-tab-btn.active {
-  border-color: rgb(200, 170, 100) !important;
-  color: rgb(200, 170, 100) !important;
-}
-body.theme-sovereign .chat-feed-tab.active {
-  border-color: rgb(200, 170, 100) !important;
-  color: rgb(200, 170, 100) !important;
-}
 
-/* Sovereign listing modal — gold frame */
-body.theme-sovereign .listing-modal {
-  border: 2px solid rgb(200, 170, 100) !important;
-  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8), 0 0 60px rgba(200, 170, 100, 0.2) !important;
-}
 
 /* Sovereign listing cards (Floor tab) — gold frame */
 body.theme-sovereign .listing-card {
@@ -3017,7 +3110,7 @@ body.theme-sovereign .listing-card-rank {
   text-shadow: 0 1px 2px rgba(200, 170, 100, 0.4);
 }
 body.theme-sovereign .listing-card-name {
-  color: #e8dcc8;
+  color: var(--text);
 }
 body.theme-sovereign .listing-card-price {
   color: rgb(200, 170, 100) !important;
@@ -3089,6 +3182,21 @@ body.theme-sovereign .marquee-item {
 body.theme-sovereign .marquee-item:hover {
   border-color: rgb(200, 170, 100) !important;
   box-shadow: 0 0 12px rgba(200, 170, 100, 0.3) !important;
+}
+
+/* Sovereign hero-tag / listing-tag — gold accent */
+body.theme-sovereign .hero-tag {
+  background: rgba(200, 170, 100, 0.08) !important;
+  border-color: rgba(200, 170, 100, 0.15) !important;
+}
+body.theme-sovereign .hero-tag.active {
+  background: rgba(200, 170, 100, 0.15) !important;
+  border-color: rgba(200, 170, 100, 0.3) !important;
+  color: rgb(200, 170, 100) !important;
+}
+body.theme-sovereign .listing-tag {
+  background: rgba(200, 170, 100, 0.08) !important;
+  border-color: rgba(200, 170, 100, 0.15) !important;
 }
 
 /* Sovereign scrollbar — gold */
@@ -3186,39 +3294,18 @@ body.theme-sovereign::before {
   color: var(--naka-blue);
 }
 
-/* ═══ Empty State (shared) ═══ */
-.empty-state {
-  text-align: center; padding: 60px 20px;
-  color: var(--text-muted);
-}
-.empty-state-icon {
-  font-size: 48px; margin-bottom: 16px; opacity: 0.3;
-}
-.empty-state-title {
-  font-family: var(--display); font-size: 16px; color: var(--text-dim);
-  margin-bottom: 8px;
-}
-.empty-state-text {
-  font-family: var(--mono); font-size: 12px; color: var(--text-muted);
-  max-width: 400px; margin: 0 auto;
-}
+/* ═══ Empty State (shared) — see consolidated version at end of file ═══ */
 
 /* ═══ Responsive — New Components ═══ */
 @media (max-width: 900px) {
-  .cart-drawer { width: 100%; }
-  .profile-panel { width: 100%; }
-  .bid-section { padding: 24px 16px 60px; }
-  .alerts-section { padding: 24px 16px 60px; }
-  .chat-section { padding: 24px 16px 60px; }
   .whale-section { padding: 24px 16px 60px; }
   .whale-header-stats { grid-template-columns: repeat(2, 1fr); }
   .profile-nft-grid { grid-template-columns: repeat(3, 1fr); }
 }
+/* Side panels: full-width on phones only, tablet gets 60% via tablet block */
+@media (max-width: 767px) {
+}
 @media (max-width: 480px) {
-  .bid-card { flex-direction: column; text-align: center; }
-  .bid-card-actions { justify-content: center; }
-  .alert-form { flex-direction: column; }
-  .chat-input-area { flex-direction: column; }
   .whale-header-stats { grid-template-columns: 1fr; }
 }
 
@@ -3226,10 +3313,10 @@ body.theme-sovereign::before {
 .skip-nav {
   position: absolute; left: -9999px; top: auto;
   width: 1px; height: 1px; overflow: hidden;
-  z-index: 99999;
+  z-index: 10600;
   font-family: var(--mono); font-size: 12px;
   padding: 12px 24px; border-radius: 0 0 8px 0;
-  background: var(--naka-blue); color: #fff;
+  background: var(--naka-blue); color: var(--bg);
   text-decoration: none;
 }
 .skip-nav:focus {
@@ -3304,12 +3391,7 @@ button:focus-visible, a:focus-visible {
   }
 }
 
-/* Shopping cart drawer full width on mobile */
 @media (max-width: 480px) {
-  .cart-drawer,
-  aside[role="dialog"] {
-    width: 100% !important;
-  }
 }
 
 /* Modal full screen on mobile */
@@ -3359,12 +3441,7 @@ button:focus-visible, a:focus-visible {
   }
 }
 
-/* Compare panel mobile */
 @media (max-width: 768px) {
-  .compare-grid {
-    grid-template-columns: 1fr !important;
-    gap: 16px;
-  }
 }
 
 /* Watchlist table mobile */
@@ -3409,6 +3486,7 @@ button:focus-visible, a:focus-visible {
 }
 [role="dialog"]:focus-visible {
   outline: 2px solid var(--naka-blue);
+  outline-offset: 2px;
 }
 
 /* Improve color contrast for text-dim */
@@ -3437,16 +3515,6 @@ button:focus-visible, a:focus-visible {
 
 /* ═══ Micro-interactions ═══ */
 
-/* Cart badge bounce animation */
-@keyframes badgeBounce {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.3); }
-  60% { transform: scale(0.9); }
-  100% { transform: scale(1); }
-}
-.cart-badge-animate {
-  animation: badgeBounce 0.3s ease;
-}
 
 /* Price change pulse */
 @keyframes priceFlash {
@@ -3510,24 +3578,128 @@ button:focus-visible, a:focus-visible {
   background: rgba(248, 113, 113, 0.15);
 }
 
-/* ═══ Empty State ═══ */
+/* ═══ Empty State (consolidated) ═══ */
 .empty-state {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 60px 24px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--text-muted);
   text-align: center;
+  min-height: 200px;
+}
+.empty-state-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+  opacity: 0.25;
+  filter: grayscale(0.5);
+}
+.empty-state-title {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+.empty-state-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 360px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+.empty-state-action {
+  margin-top: 20px;
+  font-family: var(--pixel);
+  font-size: 10px;
+  padding: 10px 24px;
+  border-radius: 10px;
+  border: 1px solid rgba(111, 168, 220, 0.2);
+  background: rgba(111, 168, 220, 0.06);
+  color: var(--naka-blue);
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  transition: all 0.2s;
+}
+.empty-state-action:hover {
+  background: rgba(111, 168, 220, 0.12);
+  border-color: rgba(111, 168, 220, 0.3);
 }
 
-/* ═══ Toast improvements ═══ */
-.toast {
+/* ═══ Loading State (shared) ═══ */
+.loading-state {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  max-width: 380px;
+  justify-content: center;
+  padding: 60px 24px;
+  text-align: center;
+  min-height: 200px;
+}
+.loading-state .spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgba(111, 168, 220, 0.15);
+  border-top-color: var(--naka-blue);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  margin-bottom: 16px;
+}
+.loading-state-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+/* ═══ Error State (shared) ═══ */
+.error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 24px;
+  text-align: center;
+  min-height: 200px;
+}
+.error-state-icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+  opacity: 0.4;
+}
+.error-state-title {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--red);
+  margin-bottom: 8px;
+}
+.error-state-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 360px;
+  margin: 0 auto 16px;
+  line-height: 1.6;
+}
+.error-state-retry {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 8px 20px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 100, 100, 0.2);
+  background: rgba(255, 100, 100, 0.06);
+  color: var(--red);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.error-state-retry:hover {
+  background: rgba(255, 100, 100, 0.12);
+  border-color: rgba(255, 100, 100, 0.3);
 }
 
 /* ═══ Skeleton shimmer animation ═══ */
@@ -3563,4 +3735,517 @@ button:focus-visible, a:focus-visible {
 }
 .skeleton-line.short {
   width: 45%;
+}
+
+/* ═══ Theme overrides — Empty / Loading / Error states ═══ */
+
+/* Midnight empty state action button — icy blue */
+body.theme-midnight .empty-state-action {
+  border-color: rgba(100, 160, 235, 0.25);
+  background: rgba(100, 160, 235, 0.08);
+  color: rgb(120, 180, 255);
+}
+body.theme-midnight .empty-state-action:hover {
+  background: rgba(100, 160, 235, 0.15);
+  border-color: rgba(100, 170, 255, 0.4);
+}
+body.theme-midnight .loading-state .spinner {
+  border-color: rgba(100, 160, 235, 0.15);
+  border-top-color: rgb(120, 180, 255);
+}
+
+/* Sovereign empty state action button — gold */
+body.theme-sovereign .empty-state-action {
+  border-color: rgba(200, 170, 100, 0.3);
+  background: rgba(200, 170, 100, 0.08);
+  color: rgb(200, 170, 100);
+}
+body.theme-sovereign .empty-state-action:hover {
+  background: rgba(200, 170, 100, 0.15);
+  border-color: rgba(200, 170, 100, 0.5);
+}
+body.theme-sovereign .loading-state .spinner {
+  border-color: rgba(200, 170, 100, 0.15);
+  border-top-color: rgb(200, 170, 100);
+}
+
+/* Midnight error state retry — icy blue */
+body.theme-midnight .error-state-retry {
+  border-color: rgba(100, 160, 235, 0.25);
+  background: rgba(100, 160, 235, 0.08);
+  color: rgb(120, 180, 255);
+}
+body.theme-midnight .error-state-retry:hover {
+  background: rgba(100, 160, 235, 0.15);
+  border-color: rgba(100, 170, 255, 0.4);
+}
+body.theme-midnight .error-banner {
+  background: rgba(100, 160, 235, 0.06);
+  border-color: rgba(100, 160, 235, 0.15);
+  color: rgb(120, 180, 255);
+}
+body.theme-midnight .error-banner button {
+  border-color: rgba(100, 160, 235, 0.3);
+  background: rgba(100, 160, 235, 0.08);
+  color: rgb(120, 180, 255);
+}
+
+/* Sovereign error state retry — gold */
+body.theme-sovereign .error-state-retry {
+  border-color: rgba(200, 170, 100, 0.3);
+  background: rgba(200, 170, 100, 0.08);
+  color: rgb(200, 170, 100);
+}
+body.theme-sovereign .error-state-retry:hover {
+  background: rgba(200, 170, 100, 0.15);
+  border-color: rgba(200, 170, 100, 0.5);
+}
+body.theme-sovereign .error-banner {
+  background: rgba(200, 170, 100, 0.06);
+  border-color: rgba(200, 170, 100, 0.15);
+  color: rgb(200, 170, 100);
+}
+body.theme-sovereign .error-banner button {
+  border-color: rgba(200, 170, 100, 0.3);
+  background: rgba(200, 170, 100, 0.08);
+  color: rgb(200, 170, 100);
+}
+
+/* Midnight section badge — icy blue */
+body.theme-midnight .section-badge {
+  background: rgba(100, 160, 235, 0.08);
+  border-color: rgba(100, 160, 235, 0.15);
+  color: rgb(120, 180, 255);
+}
+
+/* Sovereign section badge — gold */
+body.theme-sovereign .section-badge {
+  background: rgba(200, 170, 100, 0.08);
+  border-color: rgba(200, 170, 100, 0.15);
+  color: rgb(200, 170, 100);
+}
+
+/* Sovereign section titles — gold instead of naka-blue */
+body.theme-sovereign .section-title {
+  color: rgb(200, 170, 100) !important;
+}
+body.theme-sovereign .sweep-section-title {
+  color: rgb(200, 170, 100) !important;
+}
+
+/* Sovereign whale cards — gold trim */
+body.theme-sovereign .whale-card {
+  border-color: rgba(200, 170, 100, 0.12) !important;
+}
+body.theme-sovereign .whale-card:hover {
+  background: linear-gradient(145deg, rgba(200, 170, 100, 0.04), rgba(200, 170, 100, 0.02)) !important;
+  border-color: rgba(200, 170, 100, 0.25) !important;
+  box-shadow: 0 4px 20px rgba(200, 170, 100, 0.08) !important;
+}
+
+/* Sovereign activity items — gold hover */
+body.theme-sovereign .activity-item:hover {
+  border-color: rgba(200, 170, 100, 0.1) !important;
+}
+
+/* Sovereign profile badge — gold for whale badge */
+body.theme-sovereign .profile-badge.whale {
+  color: rgb(200, 170, 100) !important;
+  background: rgba(200, 170, 100, 0.06) !important;
+  border-color: rgba(200, 170, 100, 0.1) !important;
+}
+
+/* Sovereign focus-visible — gold outline */
+body.theme-sovereign *:focus-visible {
+  outline-color: rgb(200, 170, 100) !important;
+}
+
+/* Sovereign skip-nav — gold accent */
+body.theme-sovereign .skip-nav {
+  background: rgb(200, 170, 100) !important;
+  color: #0a0e1a !important;
+}
+
+
+/* Sovereign nft-card focus ring — gold */
+body.theme-sovereign .nft-card:focus-visible {
+  outline-color: rgb(200, 170, 100) !important;
+  box-shadow: 0 0 0 3px rgba(200, 170, 100, 0.3) !important;
+}
+
+/* Midnight price-box — icy blue trim */
+body.theme-midnight .price-box {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.04), rgba(100, 160, 235, 0.01));
+  border-color: rgba(100, 160, 235, 0.15);
+  box-shadow: 0 4px 20px rgba(80, 150, 240, 0.04);
+}
+
+/* Sovereign price-box — gold trim */
+body.theme-sovereign .price-box {
+  background: linear-gradient(145deg, rgba(200, 170, 100, 0.06), rgba(200, 170, 100, 0.02));
+  border-color: rgba(200, 170, 100, 0.2);
+  box-shadow: 0 4px 20px rgba(200, 170, 100, 0.06);
+}
+
+/* Midnight toast-info — icy blue accent instead of gold */
+body.theme-midnight .toast-info {
+  background: linear-gradient(145deg, rgba(79, 195, 247, 0.1), rgba(100, 160, 235, 0.04));
+  color: #4fc3f7;
+  border-color: rgba(79, 195, 247, 0.2);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 20px rgba(79, 195, 247, 0.06);
+}
+
+/* Sovereign nft-marquee fades — match sovereign bg color */
+body.theme-sovereign .nft-marquee::before {
+  background: linear-gradient(90deg, #0a0e1a, transparent) !important;
+}
+body.theme-sovereign .nft-marquee::after {
+  background: linear-gradient(-90deg, #0a0e1a, transparent) !important;
+}
+
+/* Midnight section-title — icy blue */
+body.theme-midnight .section-title {
+  color: rgb(120, 180, 255) !important;
+}
+
+/* ═══ Mobile Responsiveness Fixes — April 2026 ═══ */
+
+/* --- Touch device: disable hover effects that cause jank --- */
+@media (hover: none) and (pointer: coarse) {
+  .nft-card:hover {
+    /* transforms handled by framer-motion */
+    animation: none;
+    box-shadow: none;
+  }
+  /* Show buy button always on touch (no hover) */
+  .card-buy-wrap {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  /* Disable hover lift on whale cards */
+  .whale-card:hover {
+    transform: none;
+  }
+  /* Disable hover lift on buttons */
+  .btn-primary:hover,
+  .btn-secondary:hover,
+  .wallet-btn.disconnected:hover,
+  .wallet-btn.connected:hover {
+    transform: none;
+  }
+}
+
+/* --- Small phones (360px and below) --- */
+@media (max-width: 360px) {
+  .hero { padding: 16px 12px 12px; }
+  .hero-title { font-size: 12px; }
+  .hero-desc { font-size: 11px; }
+  .toolbar { padding: 10px 12px; }
+  .gallery-grid { padding: 0 12px 32px; }
+  .gallery-grid.gallery { grid-template-columns: 1fr; }
+  .gallery-grid.compact { grid-template-columns: 1fr 1fr; }
+  .trait-filters { padding: 0 12px 8px; }
+  .stats-row { gap: 10px; }
+  .hero-badge-row { gap: 4px; }
+  .pixel-badge { font-size: 6px; padding: 4px 7px; }
+  .modal-bg { padding: 8px; }
+  .modal-overlay .modal-content,
+  .modal-content {
+    width: 100vw !important;
+    max-height: 95vh !important;
+    border-radius: 8px !important;
+  }
+  .modal-details { padding: 12px !important; gap: 14px; }
+  .meta-grid { grid-template-columns: 1fr; }
+  .price-box { padding: 14px 12px; }
+  .about-section { padding: 32px 12px 60px; }
+  .analytics-section { padding: 16px 12px 48px; }
+  .whales-section { padding: 24px 12px 60px; }
+  .activity-section { padding: 24px 12px 60px; }
+  .footer-full { padding: 16px 12px; }
+  .load-more-wrap { padding: 16px 12px 48px; }
+  .analytics-overview { grid-template-columns: 1fr 1fr; }
+  .trait-categories-grid { grid-template-columns: 1fr; }
+  .listings-grid { grid-template-columns: 1fr; }
+  .sweep-breakdown { grid-template-columns: 1fr; }
+  .header-inner { padding: 6px 10px; gap: 6px; }
+  .nav-tab { font-size: 6px; padding: 6px 8px; }
+  .wallet-btn { font-size: 6px; padding: 7px 10px; }
+}
+
+/* --- Improve small-screen font readability --- */
+@media (max-width: 480px) {
+  /* Ensure pixel font stays legible on small screens */
+  .nav-tab { font-size: 7px; padding: 6px 10px; }
+  .wallet-btn { font-size: 7px; }
+  .card-name { font-size: 9px; }
+  .card-rank { font-size: 9px; }
+  .card-last { font-size: 9px; }
+  .card-price { font-size: 11px; }
+  .card-rank-badge { font-size: 7px; padding: 4px 8px; }
+  .btn-primary { font-size: 10px; padding: 12px; }
+  .btn-secondary { font-size: 10px; padding: 12px; }
+  .search-input { font-size: 10px; }
+  .sort-select { font-size: 10px; }
+  .hero-subtitle { font-size: 9px; }
+  .hero-desc { font-size: 12px; line-height: 1.6; }
+}
+
+/* --- Prevent horizontal overflow on all screens --- */
+.hero-wrap,
+.stats-row,
+.hero-badge-row,
+.about-links,
+.activity-filters,
+.activity-stats-mini {
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+/* --- Collection landing card grid responsive (inline styles override) --- */
+.collection-landing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 28px;
+}
+@media (max-width: 680px) {
+  .collection-landing-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+/* --- Ensure sections don't exceed viewport width --- */
+.hero,
+.toolbar,
+.gallery-grid,
+.trait-filters,
+.analytics-section,
+.whales-section,
+.about-section,
+.activity-section,
+.listings-section,
+.trait-explorer,
+.my-collection-section,
+.favorites-section,
+
+/* --- Fix bar chart label overflow on narrow screens --- */
+@media (max-width: 480px) {
+  .bar-label {
+    width: 70px;
+    font-size: 9px;
+  }
+  .bar-row { gap: 6px; }
+}
+
+/* --- Activity row: prevent text overflow --- */
+.activity-row {
+  overflow: hidden;
+  min-width: 0;
+}
+.activity-item {
+  min-width: 0;
+}
+
+/* --- Ensure modals are usable on all mobile sizes --- */
+@media (max-width: 480px) {
+  .modal-bg { padding: 10px; }
+  .modal-overlay .modal-content,
+  .modal-content {
+    max-width: none !important;
+    width: calc(100vw - 20px) !important;
+    max-height: 92vh !important;
+    border-radius: 10px !important;
+  }
+  .modal-image-side {
+    max-height: 240px !important;
+    padding: 14px !important;
+  }
+  .modal-details {
+    padding: 14px !important;
+    gap: 16px;
+  }
+  .modal-close {
+    width: 32px;
+    height: 32px;
+  }
+  .traits-grid { gap: 6px; }
+}
+
+/* ═══ iPhone SE / 375px — targeted fixes ═══ */
+@media (max-width: 390px) {
+  /* Header: compact for narrow screens */
+  .header-inner {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .header-logo-icon {
+    width: 24px !important;
+    height: 24px !important;
+  }
+  /* Hide API badge + stale indicator — frees horizontal space */
+  .header-status-group {
+    display: none;
+  }
+  /* Tighten header action button gaps */
+  .header-actions {
+    gap: 6px !important;
+  }
+  /* Wallet button: tighter */
+  .wallet-btn {
+    font-size: 7px;
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+  /* Hero: tighter padding, smaller title */
+  .hero {
+    padding: 18px 12px 14px;
+  }
+  .hero-title {
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .hero-desc {
+    font-size: 11px;
+    line-height: 1.6;
+  }
+  .hero-subtitle {
+    font-size: 8px;
+  }
+  .stats-row {
+    gap: 10px;
+  }
+  .stat-value {
+    font-size: 12px;
+  }
+  .stat-label {
+    font-size: 8px;
+  }
+  /* Gallery grid: 2-col with reduced gap */
+  .gallery-grid {
+    padding: 0 10px 36px;
+    gap: 10px;
+  }
+  .gallery-grid.gallery {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .gallery-grid.compact {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  /* Cards: reduce footer padding */
+  .card-footer {
+    padding: 10px 10px 12px;
+  }
+  .card-name {
+    font-size: 9px !important;
+  }
+  .card-price {
+    font-size: 10px !important;
+  }
+  .card-trait {
+    font-size: 8px;
+  }
+  /* Toolbar */
+  .toolbar {
+    padding: 10px 10px;
+    gap: 6px;
+  }
+  .search-input {
+    font-size: 10px;
+    padding: 9px 12px 9px 32px;
+  }
+  .sort-select {
+    font-size: 9px;
+  }
+  /* Modal: full width with small margins */
+  .modal-bg {
+    padding: 8px;
+  }
+  .modal-overlay .modal-content,
+  .modal-content {
+    width: calc(100vw - 16px) !important;
+    max-height: 93vh !important;
+    border-radius: 10px !important;
+  }
+  .modal-details {
+    padding: 14px 12px !important;
+    gap: 16px;
+  }
+  .modal-image-side {
+    max-height: 220px !important;
+    padding: 12px !important;
+  }
+  /* Sections: tighter horizontal padding */
+  .activity-section,
+  .analytics-section,
+  .my-collection-section,
+  .listings-section,
+  .trait-explorer,
+  .favorites-section,
+  /* Footer */
+  .footer-full {
+    padding: 14px 10px;
+  }
+  .footer-links a {
+    font-size: 9px;
+  }
+  /* Collection landing grid */
+  .collection-landing-grid {
+    gap: 16px;
+  }
+  /* Pixel badges: ensure readability */
+  .pixel-badge {
+    font-size: 6px;
+    padding: 3px 6px;
+  }
+  /* Activity row */
+  .activity-row {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .activity-filter-btn {
+    font-size: 9px;
+    padding: 6px 10px;
+  }
+  /* Bottom nav spacing for content */
+  main, [role="main"] {
+    padding-bottom: 68px;
+  }
+}
+
+/* ═══ Phone gallery: guarantee 2-col between 481–767px ═══ */
+@media (min-width: 481px) and (max-width: 767px) {
+  .gallery-grid.gallery { grid-template-columns: repeat(2, 1fr); }
+  .gallery-grid.compact { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ═══ Touch device: disable remaining hover effects ═══ */
+@media (hover: none) and (pointer: coarse) {
+  .stat-card:hover {
+    transform: none;
+    box-shadow: none;
+  }
+  .marquee-item:hover {
+    border-color: rgba(111, 168, 220, 0.04);
+    background: linear-gradient(145deg, rgba(16, 16, 18, 0.6), rgba(12, 12, 14, 0.4));
+    box-shadow: none;
+  }
+  .hero-side-item:hover {
+    background: transparent;
+  }
+  .activity-row:hover {
+    background: linear-gradient(145deg, rgba(16, 16, 18, 0.4), rgba(12, 12, 14, 0.2));
+    border-color: rgba(111, 168, 220, 0.04);
+    box-shadow: none;
+  }
+  .nav-tab:hover,
+  .trait-select:hover,
+  .footer-link:hover,
+  .footer-tag:hover {
+    transform: none;
+  }
+  .sweep-calculator {
+    animation: none;
+  }
 }

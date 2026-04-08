@@ -2,28 +2,31 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { fetchCollectionStats } from "../api";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-const STORAGE_KEY = "nakamigos_price_alerts";
 const CHECK_INTERVAL = 30000;
 
-function loadAlerts() {
+function loadAlerts(slug = "nakamigos") {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(`${slug}_price_alerts`);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-function saveAlerts(alerts) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(alerts));
+function saveAlerts(alerts, slug = "nakamigos") {
+  try {
+    localStorage.setItem(`${slug}_price_alerts`, JSON.stringify(alerts));
+  } catch { /* quota exceeded — alerts won't persist but app continues */ }
 }
 
 // Price alerts monitor the collection floor price.
 // Individual token prices aren't available from the NFT metadata API,
 // so alerts trigger based on floor price changes fetched from Alchemy.
 export function usePriceAlerts(tokens = [], addToast) {
-  const [alerts, setAlerts] = useState(loadAlerts);
+  const collection = useActiveCollection();
+  const [alerts, setAlerts] = useState(() => loadAlerts(collection.slug));
   const [floorPrice, setFloorPrice] = useState(null);
   const [notificationPermission, setNotificationPermission] = useState(
     typeof Notification !== "undefined" ? Notification.permission : "default"
@@ -31,24 +34,35 @@ export function usePriceAlerts(tokens = [], addToast) {
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
 
+  // Reload alerts + reset floor when the active collection changes
+  const prevSlugRef = useRef(collection.slug);
   useEffect(() => {
-    saveAlerts(alerts);
-  }, [alerts]);
+    if (prevSlugRef.current !== collection.slug) {
+      prevSlugRef.current = collection.slug;
+      setAlerts(loadAlerts(collection.slug));
+      setFloorPrice(null);
+    }
+  }, [collection.slug]);
+
+  useEffect(() => {
+    saveAlerts(alerts, collection.slug);
+  }, [alerts, collection.slug]);
 
   // Fetch floor price periodically for alert checking
   useEffect(() => {
+    let cancelled = false;
     async function fetchFloor() {
       try {
-        const stats = await fetchCollectionStats();
-        if (stats.floor != null) setFloorPrice(stats.floor);
+        const stats = await fetchCollectionStats({ contract: collection.contract, slug: collection.slug, openseaSlug: collection.openseaSlug });
+        if (!cancelled && stats.floor != null) setFloorPrice(stats.floor);
       } catch {
         // Silently fail — alerts will just not trigger this cycle
       }
     }
     fetchFloor();
     const interval = setInterval(fetchFloor, CHECK_INTERVAL);
-    return () => clearInterval(interval);
-  }, []);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [collection.contract, collection.slug, collection.openseaSlug]);
 
   const requestNotificationPermission = useCallback(async () => {
     if (typeof Notification === "undefined") return "denied";
@@ -94,14 +108,18 @@ export function usePriceAlerts(tokens = [], addToast) {
     setAlerts((prev) => {
       let changed = false;
       const next = prev.map((alert) => {
-        if (alert.notified) return alert;
-
         // Use floor price as the price reference
         const price = floorPrice;
 
         const shouldTrigger =
           (alert.direction === "below" && price <= alert.targetPrice) ||
           (alert.direction === "above" && price >= alert.targetPrice);
+
+        // Reset triggered state when price crosses back so alert can fire again
+        if (!shouldTrigger && alert.triggered) {
+          changed = true;
+          return { ...alert, triggered: false, notified: false };
+        }
 
         if (shouldTrigger && !alert.triggered) {
           changed = true;
@@ -113,7 +131,7 @@ export function usePriceAlerts(tokens = [], addToast) {
             Notification.permission === "granted"
           ) {
             try {
-              new Notification("Nakamigos Price Alert", { body });
+              new Notification(`${collection.name} Price Alert`, { body });
             } catch {
               // Notification constructor can throw in some contexts
             }
@@ -129,7 +147,7 @@ export function usePriceAlerts(tokens = [], addToast) {
       });
       return changed ? next : prev;
     });
-  }, [floorPrice, addToast]);
+  }, [floorPrice, addToast, collection.name]);
 
   useEffect(() => {
     checkAlerts();
@@ -232,7 +250,7 @@ const styles = {
   }),
   addBtn: {
     background: "var(--green)",
-    color: "#000",
+    color: "var(--bg)",
     border: "none",
     borderRadius: 6,
     padding: "6px 14px",
@@ -293,7 +311,7 @@ const styles = {
     padding: "1px 6px",
     borderRadius: 4,
     background: direction === "above" ? "var(--green)" : "var(--red)",
-    color: "#000",
+    color: "var(--bg)",
     fontWeight: 700,
     textTransform: "uppercase",
   }),
@@ -303,7 +321,7 @@ const styles = {
     padding: "1px 6px",
     borderRadius: 4,
     background: "var(--green)",
-    color: "#000",
+    color: "var(--bg)",
     fontWeight: 700,
     marginLeft: 4,
   },
@@ -321,10 +339,12 @@ const styles = {
   },
   empty: {
     textAlign: "center",
-    opacity: 0.5,
     fontFamily: "var(--pixel)",
     fontSize: 12,
-    padding: 20,
+    padding: "28px 16px",
+    background: "var(--card)",
+    border: "1px dashed var(--border)",
+    borderRadius: 8,
   },
   dropdown: {
     position: "absolute",
@@ -369,6 +389,7 @@ function injectKeyframes() {
 /* ─── Component ─── */
 
 export default function PriceAlertPanel({ tokens = [], addToast }) {
+  const collection = useActiveCollection();
   const {
     alerts,
     floorPrice,
@@ -384,6 +405,19 @@ export default function PriceAlertPanel({ tokens = [], addToast }) {
   const [selectedToken, setSelectedToken] = useState(null);
   const [showDropdown, setShowDropdown] = useState(false);
   const searchRef = useRef(null);
+
+  // Reset form state when collection changes
+  const prevSlugRef = useRef(collection.slug);
+  useEffect(() => {
+    if (prevSlugRef.current !== collection.slug) {
+      prevSlugRef.current = collection.slug;
+      setSearch("");
+      setPrice("");
+      setDirection("below");
+      setSelectedToken(null);
+      setShowDropdown(false);
+    }
+  }, [collection.slug]);
 
   useEffect(() => {
     injectKeyframes();
@@ -453,7 +487,7 @@ export default function PriceAlertPanel({ tokens = [], addToast }) {
               if (result === "granted" && addToast) {
                 addToast("Notifications enabled!", "success");
               } else if (result === "denied" && addToast) {
-                addToast("Notification permission denied.", "error");
+                addToast("Notification permission was denied. You can enable it in your browser settings.", "error");
               }
             }}
           >
@@ -464,20 +498,25 @@ export default function PriceAlertPanel({ tokens = [], addToast }) {
       </div>
 
       {/* Current Floor */}
-      {floorPrice != null && (
-        <div style={{
-          fontFamily: "var(--mono)",
-          fontSize: 12,
-          color: "var(--text-dim)",
-          marginBottom: 12,
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-        }}>
-          Current floor: <Eth size={10} /> <span style={{ color: "var(--gold)", fontWeight: 700 }}>{floorPrice.toFixed(4)}</span> ETH
-          <span style={{ fontSize: 10, opacity: 0.5 }}>(alerts trigger based on floor price)</span>
-        </div>
-      )}
+      <div style={{
+        fontFamily: "var(--mono)",
+        fontSize: 12,
+        color: "var(--text-dim)",
+        marginBottom: 12,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        flexWrap: "wrap",
+      }}>
+        {floorPrice != null ? (
+          <>
+            {collection.name} floor: <Eth size={10} /> <span style={{ color: "var(--gold)", fontWeight: 700 }}>{floorPrice.toFixed(4)}</span>
+            <span style={{ fontSize: 10, opacity: 0.5 }}>(alerts trigger based on floor price)</span>
+          </>
+        ) : (
+          <span style={{ opacity: 0.5 }}>Loading {collection.name} floor price...</span>
+        )}
+      </div>
 
       {/* Add Alert Form */}
       <div style={styles.form}>
@@ -551,8 +590,12 @@ export default function PriceAlertPanel({ tokens = [], addToast }) {
 
       {/* Alerts List */}
       {alerts.length === 0 ? (
-        <div style={styles.empty}>
-          No price alerts set. Add one above to get notified.
+        <div className="empty-state">
+          <div className="empty-state-icon">{"\uD83D\uDD14"}</div>
+          <div className="empty-state-title">No alerts for {collection.name}</div>
+          <div className="empty-state-text">
+            Search for a token above and set a target floor price to get notified when the market moves.
+          </div>
         </div>
       ) : (
         <ul style={styles.list}>

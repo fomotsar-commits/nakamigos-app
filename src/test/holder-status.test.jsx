@@ -7,6 +7,12 @@ import {
   HolderBadge,
 } from "../hooks/useHolderStatus";
 
+// Mock useActiveCollection so HolderBadge resolves a collection name
+// without needing a full CollectionProvider wrapper.
+vi.mock("../contexts/CollectionContext", () => ({
+  useActiveCollection: () => ({ name: "Nakamigos", slug: "nakamigos" }),
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -128,5 +134,10 @@ describe("HolderBadge", () => {
   it("includes correct title attribute", () => {
     render(<HolderBadge tier="whale" size="default" />);
     expect(screen.getByTitle("Whale — Verified Nakamigos holder")).toBeInTheDocument();
+  });
+
+  it("uses custom collectionName in title when provided", () => {
+    render(<HolderBadge tier="holder" size="default" collectionName="GNSS Art" />);
+    expect(screen.getByTitle("Holder — Verified GNSS Art holder")).toBeInTheDocument();
   });
 });

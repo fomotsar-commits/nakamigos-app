@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { COLLECTIONS, DEFAULT_COLLECTION, LOADING_MESSAGES } from "../constants";
 
 // ═══ Art pieces config — SPLASH ONLY (10 unique images, no overlap with background) ═══
 const ART_PIECES = [
@@ -40,7 +41,6 @@ function usePhysics(pieces, containerRef, phase) {
   const [shockwave, setShockwave] = useState(null);
   const [impactFlash, setImpactFlash] = useState(0);
   const [mousePos, setMousePos] = useState({ x: -9999, y: -9999 });
-  const [constellationLines, setConstellationLines] = useState([]);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
@@ -166,8 +166,22 @@ function usePhysics(pieces, containerRef, phase) {
     let lastTime = performance.now();
     let sparkId = 0;
     let flashDecay = 0;
+    let paused = false;
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        paused = true;
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      } else {
+        paused = false;
+        lastTime = performance.now();
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     const tick = (now) => {
+      if (paused) return;
       const dt = Math.min((now - lastTime) / 16, 3);
       lastTime = now;
       const bodies = bodiesRef.current;
@@ -304,25 +318,7 @@ function usePhysics(pieces, containerRef, phase) {
       sparksRef.current = activeSparks;
       setSparks(activeSparks.map(s => ({ ...s })));
 
-      // ═══ Constellation lines ═══
-      const lines = [];
-      const lineThreshold = 350;
-      for (let i = 0; i < bodies.length; i++) {
-        for (let j = i + 1; j < bodies.length; j++) {
-          const a = bodies[i];
-          const b = bodies[j];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < lineThreshold) {
-            lines.push({
-              x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-              opacity: (1 - dist / lineThreshold) * 0.3,
-            });
-          }
-        }
-      }
-      setConstellationLines(lines);
+      // Constellation lines removed — visual disabled, skip O(n^2) per frame
 
       // ═══ Impact flash decay ═══
       flashDecay *= 0.92;
@@ -349,10 +345,13 @@ function usePhysics(pieces, containerRef, phase) {
     };
 
     rafRef.current = requestAnimationFrame(tick);
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [containerRef, initBodies]);
 
-  return { positions, sparks, shockwave, impactFlash, mousePos, constellationLines };
+  return { positions, sparks, shockwave, impactFlash, mousePos };
 }
 
 // ═══ Pixel dust particles ═══
@@ -373,7 +372,7 @@ const DUST_COLORS = [
   "#ffffff", "#ddeeff", "#eeeeff",
 ];
 
-function PixelDust({ count = 50 }) {
+function PixelDust({ count = 60 }) {
   const particles = useRef(
     Array.from({ length: count }, () => {
       const color = DUST_COLORS[Math.floor(Math.random() * DUST_COLORS.length)];
@@ -421,7 +420,9 @@ function ParticleCanvas() {
     function resize() {
       canvas.width = window.innerWidth * dpr;
       canvas.height = window.innerHeight * dpr;
-      ctx.scale(dpr, dpr);
+      // Reset transform before scaling — setting canvas.width clears it,
+      // but be explicit to avoid accumulation if browser behavior varies
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resize();
     window.addEventListener("resize", resize);
@@ -455,7 +456,21 @@ function ParticleCanvas() {
     }));
 
     let raf;
+    let paused = false;
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        paused = true;
+        cancelAnimationFrame(raf);
+      } else {
+        paused = false;
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     function draw() {
+      if (paused) return;
       ctx.clearRect(0, 0, w(), h());
 
       for (const p of particles) {
@@ -496,7 +511,11 @@ function ParticleCanvas() {
 
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("resize", resize);
+      // Dispose canvas context to free GPU memory
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, []);
 
@@ -600,7 +619,7 @@ export default function SplashScreen({ onComplete }) {
   const [phase, setPhase] = useState("loading");
   const [showContent, setShowContent] = useState(false);
   const containerRef = useRef(null);
-  const { positions, sparks, shockwave, impactFlash, mousePos, constellationLines } = usePhysics(ART_PIECES, containerRef, phase);
+  const { positions, sparks, shockwave, impactFlash, mousePos } = usePhysics(ART_PIECES, containerRef, phase);
 
   useEffect(() => {
     const t = setTimeout(() => setShowContent(true), 100);
@@ -996,6 +1015,17 @@ export default function SplashScreen({ onComplete }) {
           80% { opacity: 0.6; }
           100% { transform: translateY(-60px) translateX(20px); opacity: 0; }
         }
+        @keyframes splashPixelScan {
+          0%   { top: -2%; opacity: 0.6; }
+          50%  { opacity: 1; }
+          100% { top: 100%; opacity: 0.6; }
+        }
+        @keyframes grain {
+          0%, 100% { transform: translate(0, 0); }
+          25% { transform: translate(-2px, 2px); }
+          50% { transform: translate(2px, -1px); }
+          75% { transform: translate(-1px, -2px); }
+        }
       `}</style>
 
       {/* Deep luxury gallery void with aurora hints */}
@@ -1170,15 +1200,14 @@ export default function SplashScreen({ onComplete }) {
                 </>
               )}
 
-
-              {/* Scan line for pixel art */}
+              {/* Scan line for pixel art — CSS-driven sweep */}
               {piece.pixel && (
                 <div style={{
                   position: "absolute", left: 0, right: 0,
-                  top: `${(Date.now() / 30 + i * 40) % 100}%`,
-                  height: 3, borderRadius: 12,
+                  top: 0, height: 3, borderRadius: 12,
                   background: "linear-gradient(90deg, transparent, rgba(0,255,255,0.4), transparent)",
                   zIndex: 5, pointerEvents: "none",
+                  animation: `splashPixelScan ${3 + i * 0.5}s linear infinite`,
                 }} />
               )}
             </div>
@@ -1223,7 +1252,7 @@ export default function SplashScreen({ onComplete }) {
       <ShockwaveEffect shockwave={shockwave} />
 
       <PixelOverlay />
-      <PixelDust count={250} />
+      <PixelDust count={60} />
       <FilmGrain />
 
       {/* ═══ VIGNETTE (moved out of PixelOverlay for better layering) ═══ */}
@@ -1238,11 +1267,12 @@ export default function SplashScreen({ onComplete }) {
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
         height: "100%", padding: "40px 20px", pointerEvents: "none",
       }}>
-        {/* "NAKAMIGOS" title */}
+        {/* Collection title */}
         <div style={{ marginBottom: 8, overflow: "hidden", position: "relative" }}>
           <div style={{ display: "flex", justifyContent: "center", gap: 5, position: "relative" }}>
-            {"NAKAMIGOS".split("").map((letter, i) => {
-              const colors = ["#c8a850", "#e8c080", "#ff8fa0", "#c8a850", "#7eb8e0", "#a088d0", "#e0a0c0", "#c8a850", "#7eb8e0"];
+            {(COLLECTIONS[DEFAULT_COLLECTION]?.name || "NAKAMIGOS").toUpperCase().split("").map((letter, i) => {
+              const palette = ["#c8a850", "#e8c080", "#ff8fa0", "#c8a850", "#7eb8e0", "#a088d0", "#e0a0c0", "#c8a850", "#7eb8e0"];
+              const colors = palette;
               return (
                 <motion.span key={i}
                   initial={{ opacity: 0, y: 80, scale: 0.3, rotateX: 90 }}
@@ -1250,8 +1280,8 @@ export default function SplashScreen({ onComplete }) {
                   transition={{ type: "spring", stiffness: 180, damping: 15, delay: 0.3 + i * 0.08 }}
                   style={{
                     fontFamily: "var(--pixel)", fontSize: "clamp(32px, 7vw, 64px)",
-                    color: colors[i], display: "inline-block",
-                    textShadow: `0 0 30px ${colors[i]}aa, 0 0 60px ${colors[i]}55, 0 0 100px ${colors[i]}33, 0 4px 8px rgba(0,0,0,0.95)`,
+                    color: colors[i % colors.length], display: "inline-block",
+                    textShadow: `0 0 30px ${colors[i % colors.length]}aa, 0 0 60px ${colors[i % colors.length]}55, 0 0 100px ${colors[i % colors.length]}33, 0 4px 8px rgba(0,0,0,0.95)`,
                     willChange: "transform, opacity", imageRendering: "pixelated",
                   }}
                 >{letter}</motion.span>
@@ -1339,7 +1369,12 @@ export default function SplashScreen({ onComplete }) {
               animate={{ color: ["#ff2244", "#ffdd00", "#44ddff", "#ff44ff", "#00ff66", "#ff2244"] }}
               transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
             >
-              {progress < 25 ? "INITIALIZING..." : progress < 50 ? "LOADING COLLECTION..." : progress < 80 ? "CURATING ARTWORK..." : progress < 100 ? "FINALIZING..." : "WELCOME"}
+              {(() => {
+                if (progress >= 100) return "WELCOME";
+                const allMsgs = [...(LOADING_MESSAGES.nakamigos || []), ...(LOADING_MESSAGES.gnssart || []), ...(LOADING_MESSAGES.junglebay || [])];
+                if (allMsgs.length === 0) return progress < 50 ? "LOADING..." : "ALMOST THERE...";
+                return allMsgs[Math.floor((progress / 100) * (allMsgs.length - 1))].toUpperCase();
+              })()}
             </motion.span>
           )}
         </motion.div>
@@ -1356,11 +1391,14 @@ export default function SplashScreen({ onComplete }) {
             imageRendering: "pixelated",
           }}
         >
-          {[
-            { val: "20,000", label: "WORKS", color: "#ff2244" },
-            { val: "ERC-721", label: "STANDARD", color: "#ffdd00" },
-            { val: "ETH", label: "CHAIN", color: "#44ddff" },
-          ].map((s, i) => (
+          {(() => {
+            const col = COLLECTIONS[DEFAULT_COLLECTION] || {};
+            return [
+              { val: (col.supply || 20000).toLocaleString(), label: "WORKS", color: "#ff2244" },
+              { val: (col.tags?.[0]) || "ERC-721", label: "STANDARD", color: "#ffdd00" },
+              { val: (col.tags?.[1]) || "ETHEREUM", label: "CHAIN", color: "#44ddff" },
+            ];
+          })().map((s, i) => (
             <motion.div key={i}
               initial={{ opacity: 0 }}
               animate={showContent ? { opacity: 1 } : undefined}

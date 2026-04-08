@@ -3,6 +3,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import "./App.css";
 import { ThemeProvider, useTheme } from "./contexts/ThemeContext";
 import { WalletProvider, useWallet } from "./contexts/WalletContext";
+import { CollectionProvider, useActiveCollection } from "./contexts/CollectionContext";
+import { ToastProvider, useToast } from "./contexts/ToastContext";
+import { ModalStackProvider } from "./contexts/ModalStackContext";
+import { FavoritesProvider, useFavorites } from "./contexts/FavoritesContext";
+import { CartProvider, useCart } from "./contexts/CartContext";
+import { COLLECTIONS, DEFAULT_COLLECTION } from "./constants";
 import Background from "./components/Background";
 import Header from "./components/Header";
 import Hero from "./components/Hero";
@@ -17,12 +23,18 @@ import PriceAlertPanel, { usePriceAlerts } from "./components/PriceAlerts";
 import ErrorBoundary from "./components/ErrorBoundary";
 import NotFound from "./components/NotFound";
 import MobileNav from "./components/MobileNav";
+import InstallPrompt from "./components/InstallPrompt";
+import CollectionLanding from "./components/CollectionLanding";
+import { GallerySkeleton } from "./components/SkeletonFallback";
 import useNfts from "./hooks/useNfts";
 import useCollection from "./hooks/useCollection";
 import useListings from "./hooks/useListings";
 import useSound from "./hooks/useSound";
 import useHolderStatus from "./hooks/useHolderStatus.jsx";
-import { syncFavorites, addFavoriteRemote, removeFavoriteRemote } from "./lib/userdata";
+// Lazy-imported to avoid pulling @supabase/supabase-js into the initial bundle.
+// These are only needed after wallet connect / user interaction.
+const getUserdata = () => import("./lib/userdata");
+
 
 // Lazy-loaded tab components (code-split to reduce initial bundle)
 const About = lazy(() => import("./components/About"));
@@ -45,83 +57,55 @@ const WalletModal = lazy(() => import("./components/WalletModal"));
 const ShareCard = lazy(() => import("./components/ShareCard"));
 const KeyboardHelp = lazy(() => import("./components/KeyboardHelp"));
 const Onboarding = lazy(() => import("./components/Onboarding"));
-const EditProfile = lazy(() => import("./components/EditProfile"));
-const NftOfTheWeek = lazy(() => import("./components/NftOfTheWeek"));
 const BundleListing = lazy(() => import("./components/BundleListing"));
-const CreateAuction = lazy(() => import("./components/CreateAuction"));
-const PortfolioTracker = lazy(() => import("./components/PortfolioTracker"));
+const EditProfile = lazy(() => import("./components/EditProfile"));
 
-// ═══ Rich Skeleton Fallbacks (replaces plain "Loading...") ═══
-function LazyFallback() {
-  return (
-    <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 16px" }}>
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
-        <div className="skeleton" style={{ width: 200, height: 38, borderRadius: 10 }} />
-        <div className="skeleton" style={{ width: 140, height: 38, borderRadius: 10 }} />
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
-        {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="skeleton-card card-reveal" style={{ animationDelay: `${i * 40}ms`, borderRadius: 12, overflow: "hidden" }}>
-            <div className="skeleton skeleton-image" style={{ height: 200 }} />
-            <div className="skeleton-info" style={{ padding: 12 }}>
-              <div className="skeleton skeleton-line" style={{ width: "70%" }} />
-              <div className="skeleton skeleton-line short" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+// LazyFallback uses the shared GallerySkeleton from SkeletonFallback.jsx
+const LazyFallback = GallerySkeleton;
+
+// ═══ Route-based tab mapping (multi-collection: /:collection/:tab) ═══
+const VALID_TABS = ["gallery", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "trade", "watchlist", "bids", "alerts", "chat", "history", "sniper"];
+
+function parseRoute(pathname) {
+  const segments = pathname.replace(/^\//, "").split("/").filter(Boolean);
+
+  // "/" — landing page
+  if (segments.length === 0) return { collectionSlug: null, tab: "landing", tokenId: null };
+
+  const first = segments[0];
+
+  // Check if the first segment is a known collection slug
+  if (COLLECTIONS[first]) {
+    const second = segments[1] || "gallery";
+    // Deep link: /:collection/nft/:id
+    if (second === "nft" && segments[2]) {
+      const id = parseInt(segments[2], 10);
+      return { collectionSlug: first, tab: "gallery", tokenId: !isNaN(id) && id >= 0 ? String(id) : null };
+    }
+    const tab = VALID_TABS.includes(second) ? second : "404";
+    return { collectionSlug: first, tab, tokenId: null };
+  }
+
+  // Legacy routes without collection prefix — redirect to nakamigos
+  if (first === "nft" && segments[1]) {
+    const id = parseInt(segments[1], 10);
+    return { collectionSlug: "nakamigos", tab: "gallery", tokenId: !isNaN(id) && id >= 0 ? String(id) : null };
+  }
+  if (VALID_TABS.includes(first)) {
+    return { collectionSlug: "nakamigos", tab: first, tokenId: null };
+  }
+
+  return { collectionSlug: null, tab: "404", tokenId: null };
 }
 
-// ═══ Favorites (localStorage) ═══
-function loadFavorites() {
-  try { return JSON.parse(localStorage.getItem("nakamigos_favorites") || "[]"); } catch { return []; }
-}
-function saveFavorites(ids) {
-  try { localStorage.setItem("nakamigos_favorites", JSON.stringify(ids)); } catch { /* quota exceeded */ }
-}
-
-// ═══ Cart (localStorage) ═══
-function loadCart() {
-  try { return JSON.parse(localStorage.getItem("nakamigos_cart") || "[]"); } catch { return []; }
-}
-function saveCart(items) {
-  try { localStorage.setItem("nakamigos_cart", JSON.stringify(items)); } catch { /* quota exceeded */ }
-}
-
-// ═══ Route-based tab mapping (now includes portfolio + deep links) ═══
-const VALID_TABS = ["gallery", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "trade", "watchlist", "bids", "alerts", "chat", "history", "sniper", "portfolio"];
-
-function pathToTab(pathname) {
-  const segments = pathname.replace(/^\//, "").split("/");
-  const segment = segments[0] || "gallery";
-  if (segment === "" || segment === "gallery") return "gallery";
-  // Deep link: /nft/:id
-  if (segment === "nft") return "gallery";
-  return VALID_TABS.includes(segment) ? segment : "404";
-}
-
-function extractDeepLinkTokenId(pathname) {
-  const match = pathname.match(/^\/nft\/(\d+)/);
-  if (!match) return null;
-  const id = parseInt(match[1], 10);
-  // Validate token ID is within the collection range (0-19999)
-  return id >= 0 && id < 20000 ? String(id) : null;
-}
-
-// Tab index for keyboard shortcuts
+// Tab index for keyboard shortcuts (matches PRIMARY_NAV in Header)
 const TAB_KEYS = {
   "1": "gallery",
   "2": "listings",
   "3": "traits",
   "4": "analytics",
   "5": "activity",
-  "6": "favorites",
-  "7": "trade",
-  "8": "watchlist",
-  "9": "whales",
-  "0": "about",
+  "6": "collection",
 };
 
 // ═══ Register Service Worker ═══
@@ -137,14 +121,127 @@ function AppInner() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const tab = useMemo(() => pathToTab(location.pathname), [location.pathname]);
+  const route = useMemo(() => parseRoute(location.pathname), [location.pathname]);
+  const { collectionSlug, tab, tokenId: deepLinkTokenId } = route;
 
-  const [splashDone, setSplashDone] = useState(false);
+  // If we're on the landing page, render that directly (no collection context needed)
+  const isLanding = tab === "landing";
+
+  const [splashDone, setSplashDone] = useState(() => {
+    try { return sessionStorage.getItem("splashDone") === "true"; } catch { return false; }
+  });
+
+  // Landing page: set title and scroll to top
+  useEffect(() => {
+    if (isLanding) {
+      document.title = "Marketplace | NFT Collections";
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [isLanding]);
+
+  // 404 page: set title
+  useEffect(() => {
+    if (tab === "404" && !collectionSlug) {
+      document.title = "Not Found | Marketplace";
+    }
+  }, [tab, collectionSlug]);
+
+  // ═══ Splash screen (only once per session) ═══
+  if (!splashDone) {
+    return <SplashScreen onComplete={() => {
+      setSplashDone(true);
+      try { sessionStorage.setItem("splashDone", "true"); } catch {}
+    }} />;
+  }
+
+  if (isLanding) {
+    return <LandingShell themeName={themeName} onCycleTheme={cycleTheme} wallet={wallet} walletName={walletName} disconnect={disconnect} />;
+  }
+
+  // Global 404: invalid top-level slug (collectionSlug is null but tab is "404")
+  if (tab === "404" && !collectionSlug) {
+    return (
+      <LandingShell themeName={themeName} onCycleTheme={cycleTheme} wallet={wallet} walletName={walletName} disconnect={disconnect}>
+        <NotFound onGoHome={() => navigate("/")} />
+      </LandingShell>
+    );
+  }
+
+  // Wrap the collection view in CollectionProvider
+  return (
+    <CollectionProvider slug={collectionSlug}>
+      <FavoritesProvider>
+      <CartProvider>
+      <CollectionView
+        key={collectionSlug}
+        tab={tab}
+        deepLinkTokenId={deepLinkTokenId}
+        collectionSlug={collectionSlug}
+        themeName={themeName}
+        cycleTheme={cycleTheme}
+        wallet={wallet}
+        walletName={walletName}
+        disconnect={disconnect}
+      />
+      </CartProvider>
+      </FavoritesProvider>
+    </CollectionProvider>
+  );
+}
+
+// Minimal shell for the landing page
+function LandingShell({ themeName, onCycleTheme, wallet, walletName, disconnect, children }) {
+  const navigate = useNavigate();
+  const { address } = useWallet();
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+
+  const handleDisconnect = useCallback(() => {
+    disconnect();
+  }, [disconnect]);
+
+  return (
+    <div style={{ minHeight: "100vh", background: "transparent", color: "var(--text)", fontFamily: "var(--display)", position: "relative" }}>
+      <Background />
+      <Header
+        tab="landing"
+        setTab={(t) => navigate(`/${DEFAULT_COLLECTION}/${t}`)}
+        wallet={address}
+        setWallet={handleDisconnect}
+        onConnect={() => setWalletModalOpen(true)}
+        activities={[]}
+        isLive={false}
+        cartCount={0}
+        onCartToggle={() => {}}
+        themeName={themeName}
+        onCycleTheme={onCycleTheme}
+        walletName={walletName}
+        lastRefresh={null}
+        isLanding={true}
+      />
+      <main id="main-content" role="main">
+        {children || <CollectionLanding />}
+      </main>
+      {walletModalOpen && (
+        <Suspense fallback={null}>
+          <WalletModal onClose={() => setWalletModalOpen(false)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycleTheme, wallet, walletName, disconnect }) {
+  const collection = useActiveCollection();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const { toasts, addToast, removeToast } = useToast();
+
+  const { favorites, setFavorites, toggleFavorite: ctxToggleFavorite, isFavorite, saveFavorites } = useFavorites();
+  const { cart, setCart, addToCart: ctxAddToCart, removeFromCart: ctxRemoveFromCart, clearCart: ctxClearCart, cartCount, saveCart } = useCart();
+
   const [selected, setSelected] = useState(null);
-  const [toasts, setToasts] = useState([]);
   const [showTop, setShowTop] = useState(false);
-  const [favorites, setFavorites] = useState(loadFavorites);
-  const [cart, setCart] = useState(loadCart);
   const [cartOpen, setCartOpen] = useState(false);
   const [theaterNft, setTheaterNft] = useState(null);
   const [profileAddress, setProfileAddress] = useState(null);
@@ -152,29 +249,40 @@ function AppInner() {
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const [shareNft, setShareNft] = useState(null);
   const [bundleListingOpen, setBundleListingOpen] = useState(false);
-  const [auctionNft, setAuctionNft] = useState(null);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const focusIndexRef = useRef(-1);
 
   const { play, muted, toggleMute } = useSound();
-  const { stats, activities, isLive, isWebSocketConnected } = useCollection();
-  const nfts = useNfts();
+  const { stats, activities, activitiesLoading, activitiesEmpty, isLive, isWebSocketConnected } = useCollection();
+  const nfts = useNfts({ onChainSupply: stats?.supply });
   const { listings, listingsLoading, listingsError, listingsSource, refreshListings, lastRefresh } = useListings();
-  const { tier: holderTier, count: holderCount } = useHolderStatus(wallet);
-  const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem("nakamigos_onboarded"));
+  const { tier: holderTier, count: holderCount } = useHolderStatus(wallet, collection.contract);
+  const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem(`${collectionSlug}_onboarded`));
 
-  // ═══ Deep link: /nft/:id — auto-open modal ═══
+  // On mount (and collection switch — key={collectionSlug} forces remount),
+  // update the page title and scroll to top.
+  // All React state resets are handled by the remount itself (useState initializers).
   useEffect(() => {
-    const tokenId = extractDeepLinkTokenId(location.pathname);
-    if (!tokenId) return;
-    // Find token in loaded data
-    const token = nfts.allTokens.find((t) => String(t.id) === tokenId);
+    document.title = `${collection.name} | Marketplace`;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [collectionSlug, collection.name]);
+
+  // ═══ Deep link: /:collection/nft/:id — auto-open modal ═══
+  useEffect(() => {
+    if (!deepLinkTokenId) return;
+    const token = nfts.allTokens.find((t) => String(t.id) === deepLinkTokenId);
     if (token) {
       setSelected(token);
     } else if (nfts.allTokens.length > 0) {
-      // Token not loaded yet — create a minimal stub
-      setSelected({ id: tokenId, name: `Nakamigos #${tokenId}`, attributes: [], image: null });
+      setSelected({ id: deepLinkTokenId, name: `#${deepLinkTokenId}`, attributes: [], image: null });
     }
-  }, [location.pathname, nfts.allTokens]);
+  }, [deepLinkTokenId, nfts.allTokens]);
+
+  // Update page title on tab change
+  useEffect(() => {
+    const tabLabel = tab === "gallery" ? "" : ` - ${tab.charAt(0).toUpperCase() + tab.slice(1)}`;
+    document.title = `${collection.name}${tabLabel} | Marketplace`;
+  }, [tab, collection.name]);
 
   // Scroll listener
   useEffect(() => {
@@ -184,11 +292,45 @@ function AppInner() {
   }, []);
 
   const handleTabChange = useCallback((newTab) => {
-    navigate(`/${newTab === "gallery" ? "" : newTab}`);
+    if (newTab === "landing") {
+      navigate("/");
+    } else {
+      if (!collectionSlug) { navigate("/"); return; }
+      navigate(`/${collectionSlug}/${newTab === "gallery" ? "" : newTab}`);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
     play("click");
     focusIndexRef.current = -1;
-  }, [navigate, play]);
+  }, [navigate, play, collectionSlug]);
+
+  const toggleFavorite = useCallback((tokenId) => {
+    const removing = favorites.includes(tokenId);
+    ctxToggleFavorite(tokenId);
+    if (wallet) {
+      getUserdata().then(({ addFavoriteRemote, removeFavoriteRemote }) => {
+        if (removing) removeFavoriteRemote(wallet, tokenId, collectionSlug);
+        else addFavoriteRemote(wallet, tokenId, collectionSlug);
+      });
+    }
+    play("favorite");
+  }, [ctxToggleFavorite, favorites, play, wallet, collectionSlug]);
+
+  const addToCart = useCallback((nft) => {
+    if (cart.find(n => String(n.id) === String(nft.id))) return;
+    const listing = listings.find(l => String(l.tokenId) === String(nft.id));
+    const enriched = listing
+      ? {
+          ...nft,
+          price: nft.price ?? listing.price,
+          orderHash: nft.orderHash || listing.orderHash || null,
+          orderData: nft.orderData || listing.orderData || null,
+          protocolAddress: nft.protocolAddress || listing.protocolAddress || null,
+        }
+      : nft;
+    ctxAddToCart(enriched);
+    addToast(`Added #${nft.id} to cart`, "success");
+    play("cart");
+  }, [ctxAddToCart, cart, addToast, listings, play]);
 
   // ═══ Keyboard shortcuts (power-user mode) ═══
   useEffect(() => {
@@ -230,7 +372,9 @@ function AppInner() {
         const card = cards[focusIndexRef.current];
         if (card) {
           e.preventDefault();
-          card.closest(".card-reveal")?.click();
+          // Try card-reveal wrapper first (Card.jsx), then click the card itself (VirtualCard)
+          const clickTarget = card.closest(".card-reveal") || card;
+          clickTarget.click();
           play("click");
         }
         return;
@@ -238,6 +382,29 @@ function AppInner() {
 
       switch (key) {
         case "g": handleTabChange("gallery"); break;
+        case "f": {
+          // Toggle favorite on the currently focused card
+          const cards = getCards();
+          const card = cards[focusIndexRef.current];
+          if (card) {
+            const idAttr = card.getAttribute("data-token-id") || card.closest("[data-token-id]")?.getAttribute("data-token-id") || card.querySelector("[data-token-id]")?.getAttribute("data-token-id");
+            if (idAttr) toggleFavorite(idAttr);
+          }
+          break;
+        }
+        case "c": {
+          // Add focused card to cart
+          const cards = getCards();
+          const card = cards[focusIndexRef.current];
+          if (card) {
+            const idAttr = card.getAttribute("data-token-id") || card.closest("[data-token-id]")?.getAttribute("data-token-id") || card.querySelector("[data-token-id]")?.getAttribute("data-token-id");
+            if (idAttr) {
+              const token = nfts.allTokens.find(t => String(t.id) === String(idAttr));
+              if (token) addToCart(token);
+            }
+          }
+          break;
+        }
         case "s":
         case "/":
           e.preventDefault();
@@ -253,9 +420,12 @@ function AppInner() {
         case "escape":
           if (showKeyboardHelp) {
             setShowKeyboardHelp(false);
-          } else {
+          } else if (cartOpen) {
+            setCartOpen(false);
+          } else if (selected) {
             setSelected(null);
-            if (location.pathname.startsWith("/nft/")) navigate("/", { replace: true });
+            if (location.pathname.includes("/nft/")) navigate(`/${collectionSlug}`, { replace: true });
+          } else {
             getCards().forEach(c => c.classList.remove("keyboard-focus"));
             focusIndexRef.current = -1;
           }
@@ -265,26 +435,7 @@ function AppInner() {
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [handleTabChange, play, toggleMute, showKeyboardHelp, location.pathname, navigate]);
-
-  // ═══ Toast system — supports undo actions ═══
-  const addToast = useCallback((message, type = "info", opts = {}) => {
-    const id = Date.now() + Math.random();
-    const createdAt = Date.now();
-    setToasts((prev) => {
-      // Deduplicate: if same message exists in last 500ms, skip
-      if (prev.some((t) => t.message === message && createdAt - t.createdAt < 500)) return prev;
-      return [...prev, { id, message, type, createdAt, ...opts }];
-    });
-    if (!opts.persistent) {
-      setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
-    }
-    return id;
-  }, []);
-
-  const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  }, [handleTabChange, play, toggleMute, toggleFavorite, addToCart, nfts.allTokens, showKeyboardHelp, cartOpen, selected, location.pathname, navigate, collectionSlug]);
 
   const handleConnect = useCallback(() => {
     setWalletModalOpen(true);
@@ -295,80 +446,31 @@ function AppInner() {
     addToast("Wallet disconnected", "info");
   }, [disconnect, addToast]);
 
-  const toggleFavorite = useCallback((tokenId) => {
-    setFavorites((prev) => {
-      const removing = prev.includes(tokenId);
-      const next = removing
-        ? prev.filter((id) => id !== tokenId)
-        : [...prev, tokenId];
-      saveFavorites(next);
-      if (wallet) {
-        if (removing) removeFavoriteRemote(wallet, tokenId);
-        else addFavoriteRemote(wallet, tokenId);
-      }
-      return next;
-    });
-    play("favorite");
-  }, [play, wallet]);
-
-  // Sync favorites from Supabase on wallet connect
+  // Sync favorites from Supabase on wallet connect or collection change
   useEffect(() => {
     if (!wallet) return;
-    syncFavorites(wallet, favorites).then((merged) => {
-      setFavorites(merged);
-      saveFavorites(merged);
-    });
-  }, [wallet]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const isFavorite = useCallback((tokenId) => favorites.includes(tokenId), [favorites]);
+    getUserdata().then(({ syncFavorites }) =>
+      syncFavorites(wallet, favorites, collectionSlug).then((merged) => {
+        setFavorites(merged);
+        saveFavorites(merged);
+      })
+    );
+  }, [wallet, collectionSlug, holderTier]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ═══ Cart functions ═══
-  const addToCart = useCallback((nft) => {
-    setCart(prev => {
-      if (prev.find(n => n.id === nft.id)) return prev;
-      const listing = listings.find(l => String(l.tokenId) === String(nft.id));
-      const enriched = listing
-        ? {
-            ...nft,
-            price: nft.price ?? listing.price,
-            orderHash: nft.orderHash || listing.orderHash || null,
-            orderData: nft.orderData || listing.orderData || null,
-            protocolAddress: nft.protocolAddress || listing.protocolAddress || null,
-          }
-        : nft;
-      const next = [...prev, enriched];
-      saveCart(next);
-      addToast(`Added #${nft.id} to cart`, "success");
-      play("cart");
-      return next;
-    });
-  }, [addToast, listings, play]);
-
   const removeFromCart = useCallback((id) => {
-    setCart(prev => {
-      const removed = prev.find((n) => n.id === id);
-      const next = prev.filter(n => n.id !== id);
-      saveCart(next);
-      // Undo toast
-      if (removed) {
-        addToast(`Removed #${id} from cart`, "info", {
-          undoAction: () => {
-            setCart((p) => {
-              const restored = [...p, removed];
-              saveCart(restored);
-              return restored;
-            });
-          },
-        });
-      }
-      return next;
-    });
-  }, [addToast]);
+    const removed = cart.find((n) => String(n.id) === String(id));
+    ctxRemoveFromCart(id);
+    if (removed) {
+      addToast(`Removed #${id} from cart`, "info", {
+        undoAction: () => ctxAddToCart(removed),
+      });
+    }
+  }, [ctxRemoveFromCart, ctxAddToCart, cart, addToast]);
 
   const clearCart = useCallback(() => {
-    setCart([]);
-    saveCart([]);
-  }, []);
+    ctxClearCart();
+  }, [ctxClearCart]);
 
   const refreshCart = useCallback(() => {
     setCart(prev => {
@@ -381,15 +483,10 @@ function AppInner() {
       return updated;
     });
     addToast("Cart prices refreshed", "success");
-  }, [listings, addToast]);
+  }, [listings, addToast, setCart, saveCart]);
 
   // ═══ Price Alerts background monitoring ═══
   usePriceAlerts(nfts.allTokens, addToast);
-
-  // ═══ Splash screen ═══
-  if (!splashDone) {
-    return <SplashScreen onComplete={() => setSplashDone(true)} />;
-  }
 
   // ═══ Tab content renderer ═══
   const renderTab = () => {
@@ -417,6 +514,7 @@ function AppInner() {
               cart={cart}
               onAddToCart={addToCart}
               listings={listings}
+              totalSupply={stats?.supply ?? collection.supply}
             />
           </>
         );
@@ -425,13 +523,13 @@ function AppInner() {
           <Listings
             tokens={nfts.allTokens} stats={stats} listings={listings}
             listingsLoading={listingsLoading} listingsError={listingsError}
-            listingsSource={listingsSource} activities={activities}
+            listingsSource={listingsSource} activities={activities} activitiesLoading={activitiesLoading} activitiesEmpty={activitiesEmpty}
             onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast}
             onAddToCart={addToCart} cart={cart}
           />
         );
       case "traits":
-        return <TraitExplorer tokens={nfts.allTokens} listings={listings} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} />;
+        return <TraitExplorer tokens={nfts.allTokens} listings={listings} stats={stats} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} loadAll={nfts.loadAll} hasMore={nfts.hasMore} onFilterGallery={(key, value) => { nfts.changeFilter({ [key]: [value] }); handleTabChange("gallery"); }} />;
       case "analytics":
         return <Analytics tokens={nfts.allTokens} stats={stats} activities={activities} />;
       case "activity":
@@ -441,11 +539,11 @@ function AppInner() {
       case "trade":
         return <NftCompare tokens={nfts.allTokens} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} />;
       case "watchlist":
-        return <Watchlist tokens={nfts.allTokens} onPick={setSelected} addToast={addToast} />;
+        return <Watchlist tokens={nfts.allTokens} onPick={setSelected} addToast={addToast} setTab={handleTabChange} wallet={wallet} />;
       case "collection":
-        return <MyCollection wallet={wallet} onPick={setSelected} onConnect={handleConnect} addToast={addToast} />;
+        return <MyCollection wallet={wallet} onPick={setSelected} onConnect={handleConnect} addToast={addToast} stats={stats} />;
       case "whales":
-        return <WhaleIntelligence onViewProfile={setProfileAddress} />;
+        return <WhaleIntelligence onViewProfile={setProfileAddress} stats={stats} />;
       case "about":
         return <About stats={stats} />;
       case "bids":
@@ -455,17 +553,17 @@ function AppInner() {
       case "chat":
         return <CommunityChat wallet={wallet} onConnect={handleConnect} addToast={addToast} holderTier={holderTier} />;
       case "history":
-        return <TransactionHistory wallet={wallet} />;
-      case "portfolio":
-        return <PortfolioTracker wallet={wallet} onConnect={handleConnect} onPick={setSelected} addToast={addToast} stats={stats} />;
+        return <TransactionHistory wallet={wallet} onConnect={handleConnect} />;
       case "sniper":
         return (
           <RaritySniper
             tokens={nfts.allTokens}
             listings={listings}
+            supply={stats?.supply}
             onPick={setSelected}
             addToast={addToast}
             onAddToCart={addToCart}
+            onRefresh={refreshListings}
             wallet={wallet}
             onConnect={handleConnect}
           />
@@ -494,6 +592,10 @@ function AppInner() {
         onCycleTheme={cycleTheme}
         walletName={walletName}
         lastRefresh={lastRefresh}
+        collectionName={collection.name}
+        collectionImage={collection.image}
+        collectionSlug={collectionSlug}
+        collectionPixelated={collection.pixelated}
       />
 
       <main id="main-content" role="main">
@@ -512,7 +614,7 @@ function AppInner() {
         onClose={() => {
           setSelected(null);
           // Clear deep link URL when closing modal
-          if (location.pathname.startsWith("/nft/")) navigate("/", { replace: true });
+          if (location.pathname.includes("/nft/")) navigate(`/${collectionSlug}`, { replace: true });
         }}
         isFavorite={selected ? isFavorite(selected.id) : false}
         onToggleFavorite={toggleFavorite}
@@ -523,10 +625,12 @@ function AppInner() {
         onShare={() => setShareNft(selected)}
         onViewProfile={setProfileAddress}
         floorPrice={stats?.floor}
+        statsSupply={stats?.supply}
         allTokens={nfts.allTokens}
       />
       </ErrorBoundary>
 
+      <ErrorBoundary title="Cart error" onReset={() => setCartOpen(false)}>
       <ShoppingCart
         cart={cart}
         onRemove={removeFromCart}
@@ -539,7 +643,9 @@ function AppInner() {
         listings={listings}
         onRefreshCart={refreshCart}
       />
+      </ErrorBoundary>
 
+      <ErrorBoundary title="Overlay error" onReset={() => { setTheaterNft(null); setProfileAddress(null); setEditProfileOpen(false); setWalletModalOpen(false); setShareNft(null); setBundleListingOpen(false); }}>
       {theaterNft && (
         <Suspense fallback={null}>
           <TheaterMode
@@ -557,6 +663,19 @@ function AppInner() {
             address={profileAddress}
             onClose={() => setProfileAddress(null)}
             onPick={setSelected}
+            wallet={wallet}
+            onEdit={() => { setProfileAddress(null); setEditProfileOpen(true); }}
+          />
+        </Suspense>
+      )}
+
+      {editProfileOpen && (
+        <Suspense fallback={null}>
+          <EditProfile
+            wallet={wallet}
+            onClose={() => setEditProfileOpen(false)}
+            onConnect={handleConnect}
+            addToast={addToast}
           />
         </Suspense>
       )}
@@ -600,22 +719,13 @@ function AppInner() {
         </Suspense>
       )}
 
-      {auctionNft && (
-        <Suspense fallback={null}>
-          <CreateAuction
-            nft={auctionNft}
-            wallet={wallet}
-            onClose={() => setAuctionNft(null)}
-            addToast={addToast}
-            onConnect={handleConnect}
-          />
-        </Suspense>
-      )}
+      </ErrorBoundary>
 
       <Toast toasts={toasts} onRemove={removeToast} />
 
       {/* Mobile Bottom Navigation */}
       <MobileNav tab={tab} onTabChange={handleTabChange} />
+      <InstallPrompt />
 
       {/* Sound toggle + keyboard help hint */}
       <div className="desktop-controls" style={{ position: "fixed", bottom: 16, left: 16, zIndex: 100, display: "flex", gap: 8 }}>
@@ -660,26 +770,29 @@ function AppInner() {
       <footer className="footer-full pixel-border-top">
         <div className="footer-inner">
           <div className="footer-brand">
-            <img src="/splash/skeleton.png" alt="N" className="header-logo-icon" style={{ width: 28, height: 28, objectFit: "cover", imageRendering: "pixelated" }} />
-            <div>
-              <div style={{ fontFamily: "var(--pixel)", fontSize: 9, color: "var(--naka-blue)", letterSpacing: "0.04em" }}>NAKAMIGOS</div>
-              <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 2 }}>The Gallery</div>
+            <img src={collection.image} alt={collection.name} className="header-logo-icon" style={{ width: 30, height: 30, objectFit: "cover", imageRendering: collection.pixelated ? "pixelated" : "auto" }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <div style={{ fontFamily: "var(--pixel)", fontSize: 10, color: "var(--naka-blue)", letterSpacing: "0.04em", lineHeight: 1 }}>{collection.name.toUpperCase()}</div>
+              <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)" }}>Marketplace</div>
             </div>
           </div>
           <div className="footer-links">
             {[
-              ["OpenSea", "https://opensea.io/collection/nakamigos/"],
-              ["Blur", "https://blur.io/eth/collection/nakamigos"],
-              ["Etherscan", "https://etherscan.io/address/0xd774557b647330c91bf44cfeab205095f7e6c367"],
-              ["Twitter", "https://x.com/Nakamigos"],
-              ["HiFo Labs", "https://www.hifolabs.com"],
-            ].map(([label, url]) => (
+              ["OpenSea", `https://opensea.io/collection/${collection.openseaSlug || collection.slug}`],
+              ["Blur", `https://blur.io/eth/collection/${collection.slug}`],
+              ["Etherscan", `https://etherscan.io/address/${collection.contract}`],
+              collection.twitter ? ["X / Twitter", `https://x.com/${collection.twitter}`] : null,
+              collection.discord ? ["Discord", collection.discord] : null,
+            ].filter(Boolean).map(([label, url]) => (
               <a key={label} href={url} target="_blank" rel="noopener noreferrer">{label}</a>
             ))}
           </div>
           <div className="footer-meta">
-            <span style={{ fontFamily: "var(--pixel)", fontSize: 7, color: "var(--text-muted)", letterSpacing: "0.06em" }}>ERC-721 {"\u00b7"} ETHEREUM {"\u00b7"} 20,000 SUPPLY</span>
-            <span>Created by HiFo Labs {"\u00b7"} Gallery by Nakamigos Community</span>
+            <div className="footer-tags">
+              {collection.tags.map((tag) => (
+                <span key={tag} className="footer-tag">{tag}</span>
+              ))}
+            </div>
           </div>
         </div>
       </footer>
@@ -689,10 +802,16 @@ function AppInner() {
 
 export default function App() {
   return (
-    <WalletProvider>
-      <ThemeProvider>
-        <AppInner />
-      </ThemeProvider>
-    </WalletProvider>
+    <ErrorBoundary title="App initialization error" onReset={() => window.location.href = '/'}>
+      <WalletProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <ModalStackProvider>
+              <AppInner />
+            </ModalStackProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </WalletProvider>
+    </ErrorBoundary>
   );
 }

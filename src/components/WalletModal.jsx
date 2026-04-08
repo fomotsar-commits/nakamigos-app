@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useWallet, HAS_WC_PROJECT_ID } from "../contexts/WalletContext";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const CONNECTOR_ICONS = {
   metaMask: "\u{1F98A}",
@@ -20,12 +21,35 @@ const CONNECTOR_LABELS = {
 };
 
 export default function WalletModal({ onClose, addToast }) {
+  const collection = useActiveCollection();
   const { connectWallet, availableConnectors, isPending, isConnected, address, connectError } = useWallet();
+  const modalRef = useRef(null);
 
   useEffect(() => {
-    const handleKey = (e) => { if (e.key === "Escape") onClose(); };
+    const handleKey = (e) => {
+      if (e.key === "Escape") { onClose(); return; }
+      // Focus trap
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
+    };
     document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
+    document.body.style.overflow = "hidden";
+    // Focus close button on mount
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = "";
+    };
   }, [onClose]);
 
   // Auto-close on successful connection
@@ -45,6 +69,7 @@ export default function WalletModal({ onClose, addToast }) {
       aria-label="Connect Wallet"
     >
       <div
+        ref={modalRef}
         className="modal-enter"
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -67,7 +92,7 @@ export default function WalletModal({ onClose, addToast }) {
           }}>
             Connect Wallet
           </h2>
-          <button className="modal-close" onClick={onClose}>{"\u2715"}</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close modal">{"\u2715"}</button>
         </div>
 
         <p style={{
@@ -77,7 +102,7 @@ export default function WalletModal({ onClose, addToast }) {
           marginBottom: 20,
           lineHeight: 1.5,
         }}>
-          Choose your preferred wallet to connect to Nakamigos Gallery.
+          Choose your preferred wallet to connect to {collection.name} Gallery.
         </p>
 
         {/* Connector list */}
@@ -172,7 +197,7 @@ export default function WalletModal({ onClose, addToast }) {
           <div style={{
             fontFamily: "var(--mono)",
             fontSize: 11,
-            color: "#f87171",
+            color: "var(--red)",
             background: "rgba(248,113,113,0.06)",
             border: "1px solid rgba(248,113,113,0.15)",
             borderRadius: 8,
@@ -183,7 +208,9 @@ export default function WalletModal({ onClose, addToast }) {
           }}>
             {connectError.includes("provider")
               ? "No wallet extension detected. Please install MetaMask or another Web3 wallet."
-              : connectError}
+              : connectError.includes("reject") || connectError.includes("denied")
+              ? "Connection request was declined."
+              : "Could not connect wallet. Please try again."}
           </div>
         )}
 

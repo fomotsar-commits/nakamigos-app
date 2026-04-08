@@ -11,7 +11,7 @@ vi.mock("../api", () => ({
   shortenAddress: (addr) => addr ? `${addr.slice(0, 6)}...${addr.slice(-4)}` : "",
 }));
 
-vi.mock("../components/TransactionHistory", () => ({
+vi.mock("../lib/transactions", () => ({
   recordTransaction: vi.fn(),
 }));
 
@@ -68,7 +68,7 @@ describe("ShoppingCart", () => {
 
   it("renders empty cart state", () => {
     render(<ShoppingCart {...defaultProps} />);
-    expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
+    expect(screen.getByText(/cart is empty/i)).toBeInTheDocument();
   });
 
   it("renders cart items with prices", () => {
@@ -326,7 +326,7 @@ describe("Listings", () => {
 
   it("shows fallback message when no listings and not loading", () => {
     render(<Listings {...defaultProps} />);
-    expect(screen.getByText(/listing data temporarily unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/listing data.*temporarily unavailable/i)).toBeInTheDocument();
   });
 
   it("shows recent sales as fallback when available", () => {
@@ -334,7 +334,7 @@ describe("Listings", () => {
       { type: "sale", token: { id: "500", name: "#500" }, price: 0.11, from: "0xseller", to: "0xbuyer", time: Date.now() - 60000, hash: "0x123" },
     ];
     render(<Listings {...defaultProps} activities={activities} />);
-    expect(screen.getByText(/recent sales from the blockchain/i)).toBeInTheDocument();
+    expect(screen.getByText(/recent.*sales from the blockchain/i)).toBeInTheDocument();
   });
 
   it("calls onPick when a listing card is clicked", () => {

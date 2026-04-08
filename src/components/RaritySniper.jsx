@@ -1,20 +1,22 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-const TOTAL_SUPPLY = 20000;
+const DEFAULT_SUPPLY = 20000;
 
-function computeSnipeScore(rank, priceIndex, totalListings) {
-  const rarityPct = ((TOTAL_SUPPLY - rank) / TOTAL_SUPPLY) * 100;
-  const pricePct = ((priceIndex + 1) / totalListings) * 100;
-  if (pricePct <= 0) return 999;
-  return Math.min(rarityPct / pricePct, 999);
+// Score = rarity percentile / price percentile. High rarity + low price = high score.
+// Uses percentile (0-1) to be independent of array position after re-sorting.
+function computeSnipeScore(rank, pricePercentile, supply) {
+  const rarityScore = Math.max(0, (supply - rank) / supply);
+  const priceScore = Math.max(0.01, pricePercentile); // floor at 1% to avoid division by near-zero
+  return Math.min((rarityScore / priceScore) * 10, 999);
 }
 
-function rankColor(rank) {
-  if (rank <= TOTAL_SUPPLY * 0.01) return "var(--gold)";
-  if (rank <= TOTAL_SUPPLY * 0.05) return "var(--naka-blue)";
-  if (rank <= TOTAL_SUPPLY * 0.1) return "var(--green)";
+function rankColor(rank, supply) {
+  if (rank <= supply * 0.01) return "var(--gold)";
+  if (rank <= supply * 0.05) return "var(--naka-blue)";
+  if (rank <= supply * 0.1) return "var(--green)";
   return "var(--text)";
 }
 
@@ -35,6 +37,9 @@ function injectKeyframes() {
     @keyframes snipeGlow {
       0%, 100% { box-shadow: 0 0 8px rgba(255,215,0,0.2); }
       50% { box-shadow: 0 0 22px rgba(255,215,0,0.5); }
+    }
+    @keyframes snipeSpin {
+      to { transform: rotate(360deg); }
     }
   `;
   document.head.appendChild(sheet);
@@ -160,12 +165,44 @@ const s = {
     cursor: "pointer",
     whiteSpace: "nowrap",
   },
+  refreshBtn: {
+    background: "transparent",
+    border: "1px solid var(--border)",
+    borderRadius: 6,
+    padding: "4px 10px",
+    fontFamily: "var(--pixel)",
+    fontSize: 10,
+    color: "var(--text-dim)",
+    cursor: "pointer",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    transition: "border-color 0.2s, color 0.2s",
+  },
   empty: {
     textAlign: "center",
-    opacity: 0.5,
     fontFamily: "var(--pixel)",
     fontSize: 12,
-    padding: 30,
+    padding: "48px 20px",
+    color: "var(--text-dim)",
+  },
+  emptyIcon: {
+    fontSize: 36,
+    marginBottom: 12,
+    opacity: 0.35,
+    display: "block",
+  },
+  emptyTitle: {
+    fontFamily: "var(--pixel)",
+    fontSize: 14,
+    color: "var(--text)",
+    marginBottom: 6,
+  },
+  emptyHint: {
+    fontFamily: "var(--mono)",
+    fontSize: 11,
+    color: "var(--text-dim)",
+    lineHeight: 1.5,
   },
 };
 
@@ -174,18 +211,35 @@ const s = {
 export default function RaritySniper({
   tokens = [],
   listings = [],
+  supply,
   onPick,
   addToast,
   onAddToCart,
+  onRefresh,
   wallet,
   onConnect,
 }) {
+  const collection = useActiveCollection();
   const [maxPrice, setMaxPrice] = useState("");
   const [maxRank, setMaxRank] = useState("");
   const [minScore, setMinScore] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const prevListingsRef = useRef(listings);
 
+  // Resolve effective supply: explicit prop > collection context > infer from tokens > fallback
+  const effectiveSupply = supply
+    || collection?.supply
+    || (tokens.length > 0 ? Math.max(tokens.length, Math.max(...tokens.map(t => t.rank || t.rarityRank || t.rarity_rank || 0))) : null)
+    || DEFAULT_SUPPLY;
+
   useEffect(() => { injectKeyframes(); }, []);
+
+  // Reset filters when collection changes so stale filter state doesn't persist
+  useEffect(() => {
+    setMaxPrice("");
+    setMaxRank("");
+    setMinScore("");
+  }, [collection.slug]);
 
   // Auto-refresh notification when listings change
   useEffect(() => {
@@ -202,6 +256,16 @@ export default function RaritySniper({
     return map;
   }, [tokens]);
 
+  // Detect whether any loaded tokens have rarity data
+  const hasRarity = useMemo(() => {
+    return tokens.some(t => (t.rarityRank ?? t.rarity_rank ?? t.rank) > 0);
+  }, [tokens]);
+
+  // Detect whether rarity ranks are approximate (partial data loaded for large collections)
+  const isApproximate = useMemo(() => {
+    return hasRarity && tokens.some(t => t.rankApproximate);
+  }, [tokens, hasRarity]);
+
   // Compute scored opportunities
   const opportunities = useMemo(() => {
     if (!listings.length) return [];
@@ -214,25 +278,33 @@ export default function RaritySniper({
       .map((listing, priceIndex) => {
         const tid = String(listing.tokenId);
         const token = tokenMap.get(tid);
-        if (!token) return null;
 
-        const rank = token.rarityRank ?? token.rarity_rank ?? token.rank;
-        if (rank == null || rank <= 0) return null;
+        const rank = token ? (token.rarityRank ?? token.rarity_rank ?? token.rank) : null;
+        const hasRank = rank != null && rank > 0;
 
-        const score = computeSnipeScore(rank, priceIndex, totalListings);
+        // When rarity data exists for the collection, require it per-token
+        if (hasRarity && !hasRank) return null;
+
+        // Price percentile: 0 = cheapest, 1 = most expensive (stable across re-sorts)
+        const pricePercentile = totalListings > 1 ? priceIndex / (totalListings - 1) : 0.5;
+
+        // With rarity: full snipe score. Without: invert price percentile so cheapest = best.
+        const score = hasRank
+          ? computeSnipeScore(rank, pricePercentile, effectiveSupply)
+          : Math.min((1 - pricePercentile + 0.01) * 10, 999);
 
         return {
           listing,
-          token,
+          token: token || { id: tid, name: `#${tid}`, image: null },
           tokenId: tid,
-          rank,
+          rank: hasRank ? rank : null,
           price: listing.price || 0,
           score,
         };
       })
       .filter(Boolean)
       .sort((a, b) => b.score - a.score);
-  }, [listings, tokenMap]);
+  }, [listings, tokenMap, effectiveSupply, hasRarity]);
 
   // Apply filters
   const filtered = useMemo(() => {
@@ -242,14 +314,15 @@ export default function RaritySniper({
     const ms = parseFloat(minScore);
 
     if (!isNaN(mp) && mp > 0) result = result.filter((o) => o.price <= mp);
-    if (!isNaN(mr) && mr > 0) result = result.filter((o) => o.rank <= mr);
+    if (!isNaN(mr) && mr > 0) result = result.filter((o) => o.rank != null && o.rank <= mr);
     if (!isNaN(ms) && ms > 0) result = result.filter((o) => o.score >= ms);
 
     return result;
   }, [opportunities, maxPrice, maxRank, minScore]);
 
   const best = filtered[0] || null;
-  const maxScoreInList = filtered.length > 0 ? filtered[0].score : 1;
+  // Guard: ensure maxScoreInList is never 0 or NaN to prevent division issues in bar width
+  const maxScoreInList = (filtered.length > 0 && filtered[0].score > 0) ? filtered[0].score : 1;
 
   const handleAddToCart = (e, item) => {
     e.stopPropagation();
@@ -261,6 +334,19 @@ export default function RaritySniper({
     addToast?.(`#${item.tokenId} added to cart`, "success");
   };
 
+  const handleRefresh = async () => {
+    if (refreshing || !onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      // Small delay so the spinner is visible even on fast refreshes
+      setTimeout(() => setRefreshing(false), 400);
+    }
+  };
+
+  const collectionName = collection?.name || "Collection";
+
   return (
     <div style={s.panel}>
       <div className="pixel-border-top" />
@@ -268,9 +354,29 @@ export default function RaritySniper({
       {/* Header */}
       <div style={s.header}>
         <h3 style={s.title}>RARITY SNIPER</h3>
-        <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>
-          {filtered.length} / {opportunities.length} opportunities
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>
+            {filtered.length} / {opportunities.length} opportunities
+          </span>
+          {onRefresh && (
+            <button
+              style={s.refreshBtn}
+              onClick={handleRefresh}
+              disabled={refreshing}
+              title="Refresh listings"
+            >
+              <span
+                style={{
+                  display: "inline-block",
+                  animation: refreshing ? "snipeSpin 0.8s linear infinite" : "none",
+                }}
+              >
+                {"\u21BB"}
+              </span>
+              {refreshing ? "..." : "Refresh"}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Summary Stats */}
@@ -278,6 +384,16 @@ export default function RaritySniper({
         <span style={{ color: "var(--naka-blue)", fontWeight: 700 }}>
           {filtered.length} sniping {filtered.length === 1 ? "opportunity" : "opportunities"} found
         </span>
+        {!hasRarity && filtered.length > 0 && (
+          <span style={{ color: "var(--text-dim)", marginLeft: 8, fontSize: 11 }}>
+            (no trait data for {collectionName} — ranked by price)
+          </span>
+        )}
+        {isApproximate && (
+          <span style={{ color: "var(--gold)", marginLeft: 8, fontSize: 11 }}>
+            (ranks approximate — loading more {collectionName} data)
+          </span>
+        )}
         {best && (
           <>
             {" | "}
@@ -289,7 +405,7 @@ export default function RaritySniper({
               #{best.tokenId}
             </span>
             {" "}
-            (Rank #{best.rank} at <Eth size={10} /> {best.price.toFixed(4)} ETH)
+            ({best.rank != null ? `Rank ${isApproximate ? "~" : "#"}${best.rank} at ` : ""}<Eth size={10} /> {best.price.toFixed(4)})
           </>
         )}
       </div>
@@ -308,18 +424,20 @@ export default function RaritySniper({
             min="0"
           />
         </div>
-        <div style={s.filterGroup}>
-          <label style={s.filterLabel}>Max Rank</label>
-          <input
-            type="number"
-            placeholder="e.g. 500"
-            value={maxRank}
-            onChange={(e) => setMaxRank(e.target.value)}
-            style={s.input}
-            step="1"
-            min="1"
-          />
-        </div>
+        {hasRarity && (
+          <div style={s.filterGroup}>
+            <label style={s.filterLabel}>Max Rank</label>
+            <input
+              type="number"
+              placeholder={`e.g. ${Math.round(effectiveSupply * 0.025)}`}
+              value={maxRank}
+              onChange={(e) => setMaxRank(e.target.value)}
+              style={s.input}
+              step="1"
+              min="1"
+            />
+          </div>
+        )}
         <div style={s.filterGroup}>
           <label style={s.filterLabel}>Min Snipe Score</label>
           <input
@@ -336,10 +454,18 @@ export default function RaritySniper({
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <div style={s.empty}>
-          {opportunities.length === 0
-            ? "No ranked listings available right now."
-            : "No matches for current filters. Try loosening them."}
+        <div className="empty-state">
+          <div className="empty-state-icon">{opportunities.length === 0 ? "\u{1F50D}" : "\u{1F50E}"}</div>
+          <div className="empty-state-title">
+            {opportunities.length === 0
+              ? `No ${collectionName} listings available`
+              : "No matches for current filters"}
+          </div>
+          <div className="empty-state-text">
+            {opportunities.length === 0
+              ? `Waiting for ${collectionName} listings to appear.${onRefresh ? " Hit Refresh or they will show automatically as the market updates." : ""}`
+              : `Try increasing the max price${hasRarity ? ", raising the max rank," : ""} or lowering the minimum snipe score.`}
+          </div>
         </div>
       ) : (
         <div style={{ overflowX: "auto" }}>
@@ -348,16 +474,16 @@ export default function RaritySniper({
               <tr>
                 <th style={s.th} />
                 <th style={s.th}>ID</th>
-                <th style={s.th}>Rank</th>
+                {hasRarity && <th style={s.th}>{isApproximate ? "Rank ~" : "Rank"}</th>}
                 <th style={s.th}>Price</th>
-                <th style={s.th}>Snipe Score</th>
+                <th style={s.th}>{hasRarity ? "Snipe Score" : "Value Score"}</th>
                 <th style={s.th} />
               </tr>
             </thead>
             <tbody>
               {filtered.slice(0, 50).map((item, idx) => {
                 const isTop = idx < 3;
-                const barWidth = Math.min((item.score / maxScoreInList) * 100, 100);
+                const barWidth = maxScoreInList > 0 ? Math.min((item.score / maxScoreInList) * 100, 100) : 0;
                 return (
                   <tr
                     key={item.tokenId}
@@ -368,9 +494,11 @@ export default function RaritySniper({
                       <NftImage nft={item.token} style={s.thumb} />
                     </td>
                     <td style={{ ...s.td, fontWeight: 700 }}>#{item.tokenId}</td>
-                    <td style={{ ...s.td, color: rankColor(item.rank), fontWeight: 700 }}>
-                      #{item.rank}
-                    </td>
+                    {hasRarity && (
+                      <td style={{ ...s.td, color: item.rank != null ? rankColor(item.rank, effectiveSupply) : "var(--text-dim)", fontWeight: 700 }}>
+                        {item.rank != null ? `${isApproximate ? "~" : "#"}${item.rank}` : "\u2014"}
+                      </td>
+                    )}
                     <td style={s.td}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
                         <Eth size={11} /> {item.price.toFixed(4)}

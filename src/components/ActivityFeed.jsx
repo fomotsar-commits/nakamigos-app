@@ -1,14 +1,16 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, memo } from "react";
 import { Eth } from "./Icons";
+import { formatPrice } from "../lib/formatPrice";
 import { EnsName } from "../hooks/useEns.jsx";
 import { fetchActivity } from "../api";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const EVENT_COLORS = {
-  sale: "#4ade80",
-  ask: "#fbbf24",
-  bid: "#818cf8",
+  sale: "var(--green)",
+  ask: "var(--yellow)",
+  bid: "var(--purple)",
   transfer: "var(--text-dim)",
-  mint: "#c8a850",
+  mint: "var(--gold)",
 };
 const EVENT_LABELS = {
   sale: "Sale",
@@ -31,10 +33,14 @@ function formatTimeAgo(ts) {
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
+  if (diff < 31536000) return `${Math.floor(diff / 86400)}d ago`;
+  // For events older than ~1 year, show the actual date
+  const d = new Date(ts);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export default function ActivityFeed({ activities: propActivities, isLive, isWebSocketConnected, addToast }) {
+export default memo(function ActivityFeed({ activities: propActivities, isLive, isWebSocketConnected, addToast }) {
+  const collection = useActiveCollection();
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [daysBack, setDaysBack] = useState(30);
@@ -42,6 +48,20 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingFresh, setLoadingFresh] = useState(false);
   const [nextPageKey, setNextPageKey] = useState(null);
+  // Track whether the API responded successfully but had zero sales
+  // (vs network error / fallback). Helps show a more informative empty state.
+  const [apiEmpty, setApiEmpty] = useState(false);
+  const [apiFallback, setApiFallback] = useState(false);
+
+  // Clear state and re-fetch when the active collection changes
+  useEffect(() => {
+    setFetchedActivities([]);
+    setNextPageKey(null);
+    setFilter("all");
+    setSearch("");
+    setApiEmpty(false);
+    setApiFallback(false);
+  }, [collection.contract]);
 
   // Fetch activities with selected date range
   const loadActivities = useCallback(async (days, pageKey = null) => {
@@ -51,11 +71,20 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
       setLoadingFresh(true);
     }
     try {
-      const data = await fetchActivity({ limit: 50, daysBack: days, pageKey });
+      const data = await fetchActivity({ contract: collection.contract, limit: 50, daysBack: days, pageKey });
       if (pageKey) {
-        setFetchedActivities(prev => [...prev, ...(data.activities || [])]);
+        setFetchedActivities(prev => {
+          const existing = new Set(prev.map(a => a.hash ? `${a.hash}-${a.token?.id}` : null).filter(Boolean));
+          const newOnes = (data.activities || []).filter(a => {
+            if (!a.hash) return true;
+            return !existing.has(`${a.hash}-${a.token?.id}`);
+          });
+          return [...prev, ...newOnes];
+        });
       } else {
         setFetchedActivities(data.activities || []);
+        setApiEmpty(!!data.empty);
+        setApiFallback(!!data.fallback);
       }
       setNextPageKey(data.pageKey || null);
     } catch (err) {
@@ -65,9 +94,9 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
       setLoadingMore(false);
       setLoadingFresh(false);
     }
-  }, [addToast]);
+  }, [addToast, collection.contract]);
 
-  // Re-fetch when daysBack changes
+  // Re-fetch when daysBack or collection changes
   useEffect(() => {
     loadActivities(daysBack);
   }, [daysBack, loadActivities]);
@@ -76,15 +105,17 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
   const activities = useMemo(() => {
     if (!propActivities?.length) return fetchedActivities;
     if (!fetchedActivities.length) return propActivities;
-    // Deduplicate by hash, prop activities (real-time) take priority
+    // Deduplicate by hash+tokenId so bundle sales (multiple NFTs in one tx) are preserved
     const seen = new Set();
     const merged = [];
     for (const a of propActivities) {
-      if (a.hash) seen.add(a.hash);
+      const key = a.hash ? `${a.hash}-${a.token?.id}` : null;
+      if (key) seen.add(key);
       merged.push(a);
     }
     for (const a of fetchedActivities) {
-      if (a.hash && seen.has(a.hash)) continue;
+      const key = a.hash ? `${a.hash}-${a.token?.id}` : null;
+      if (key && seen.has(key)) continue;
       merged.push(a);
     }
     return merged;
@@ -115,15 +146,17 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
     return list;
   }, [activities, filter, search]);
 
+  // Stats are computed from fetchedActivities (the user's chosen time range)
+  // rather than the merged list, so they accurately reflect the selected period
   const totalVolume = useMemo(() => {
-    return (activities || [])
+    return (fetchedActivities || [])
       .filter((a) => a.type === "sale" && a.price)
       .reduce((sum, a) => sum + a.price, 0);
-  }, [activities]);
+  }, [fetchedActivities]);
 
   const salesCount = useMemo(() => {
-    return (activities || []).filter((a) => a.type === "sale").length;
-  }, [activities]);
+    return (fetchedActivities || []).filter((a) => a.type === "sale").length;
+  }, [fetchedActivities]);
 
   return (
     <section className="activity-section">
@@ -139,7 +172,7 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
                 fontSize: 9,
                 fontFamily: "var(--mono)",
                 fontWeight: 700,
-                color: "#4ade80",
+                color: "var(--green)",
                 background: "rgba(74, 222, 128, 0.08)",
                 border: "1px solid rgba(74, 222, 128, 0.2)",
                 borderRadius: 4,
@@ -150,7 +183,7 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
                   width: 6,
                   height: 6,
                   borderRadius: "50%",
-                  background: "#4ade80",
+                  background: "var(--green)",
                   display: "inline-block",
                   animation: "pulse 2s ease-in-out infinite",
                 }} />
@@ -166,14 +199,14 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
         </div>
         <div className="activity-stats-mini">
           <div className="activity-stat-mini">
-            <span style={{ color: "#4ade80", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
+            <span style={{ color: "var(--green)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
               {salesCount}
             </span>
             <span style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)" }}>SALES</span>
           </div>
           <div className="activity-stat-mini">
             <span style={{ color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
-              <Eth size={12} /> {totalVolume.toFixed(2)}
+              <Eth size={12} /> {formatPrice(totalVolume)}
             </span>
             <span style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)" }}>VOLUME</span>
           </div>
@@ -247,19 +280,53 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
       {/* Activity List */}
       <div className="activity-list">
         {loadingFresh && filtered.length === 0 && (
-          <div style={{
-            padding: 40,
-            textAlign: "center",
-            fontFamily: "var(--mono)",
-            fontSize: 11,
-            color: "var(--text-dim)",
-          }}>
-            Loading activity...
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="skeleton" style={{ height: 52, borderRadius: 10, animationDelay: `${i * 60}ms` }} />
+            ))}
           </div>
         )}
         {!loadingFresh && filtered.length === 0 && (
-          <div className="empty-state" style={{ padding: 40 }}>
-            No activity matches your filters.
+          <div className="empty-state" style={{ borderRadius: 12, background: "var(--surface-glass)", border: "1px solid var(--border)" }}>
+            <div className="empty-state-icon">{"\uD83D\uDCCA"}</div>
+            <div className="empty-state-title">
+              {activities.length > 0
+                ? "No activity matches your filters"
+                : apiEmpty
+                  ? `No indexed sales for ${collection.name}`
+                  : apiFallback
+                    ? `Activity data unavailable for ${collection.name}`
+                    : `No recent activity for ${collection.name}`}
+            </div>
+            <div className="empty-state-text">
+              {activities.length > 0
+                ? "Try adjusting your filter or date range."
+                : apiEmpty
+                  ? "The sales indexer does not have trade history for this contract. Sales may still be happening on OpenSea, Blur, or other marketplaces."
+                  : apiFallback
+                    ? "The activity API returned an error. Try refreshing the page or check back later."
+                    : "Sales and transfers will appear here once available."}
+            </div>
+            {activities.length === 0 && apiEmpty && collection.openseaSlug && (
+              <a
+                href={`https://opensea.io/collection/${collection.openseaSlug}/activity`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  marginTop: 12,
+                  fontFamily: "var(--pixel)",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--naka-blue)",
+                  textDecoration: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                View activity on OpenSea {"\u2197"}
+              </a>
+            )}
           </div>
         )}
         {filtered.map((a, i) => (
@@ -289,8 +356,8 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
               )}
             </div>
             <div className="activity-price">
-              {a.price ? (
-                <><Eth size={11} /> {a.price}</>
+              {a.price != null ? (
+                <><Eth size={11} /> {formatPrice(a.price)}</>
               ) : (
                 <span style={{ color: "var(--text-muted)" }}>{"\u2014"}</span>
               )}
@@ -301,7 +368,7 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
             <div className="activity-time">
               {formatTimeAgo(a.time)}
             </div>
-            {a.hash && (
+            {a.hash && /^0x[a-fA-F0-9]{64}$/.test(a.hash) && (
               <a
                 href={`https://etherscan.io/tx/${a.hash}`}
                 target="_blank"
@@ -336,10 +403,10 @@ export default function ActivityFeed({ activities: propActivities, isLive, isWeb
               transition: "background 0.15s, color 0.15s",
             }}
           >
-            {loadingMore ? "Loading..." : "Load More"}
+            {loadingMore ? "Loading more activity..." : "Load More"}
           </button>
         </div>
       )}
     </section>
   );
-}
+})

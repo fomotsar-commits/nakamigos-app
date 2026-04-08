@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import NftImage from "./NftImage";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import { COLLECTION_LORE } from "../constants";
 
 function HeroShowcase({ tokens, onPick }) {
   const featured = useMemo(
@@ -109,6 +110,14 @@ export default function Hero({ stats, tokens, onPick }) {
           </h1>
           {collection.description && (
             <p className="hero-desc">{collection.description}</p>
+          )}
+          {COLLECTION_LORE[collection.slug]?.tagline && (
+            <div style={{
+              fontFamily: "var(--display)", fontSize: 12, color: "var(--gold)",
+              fontStyle: "italic", marginTop: -4, marginBottom: 8, opacity: 0.8,
+            }}>
+              {COLLECTION_LORE[collection.slug].tagline}
+            </div>
           )}
 
           {/* Premium stat cards */}

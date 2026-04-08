@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useEffect, useState, useCallback } from "react";
+import { useRef, useLayoutEffect, useEffect, useState, useCallback, useMemo } from "react";
 
 // Glitch + stagger dissolve transition
 // Phase 1: RGB glitch split — old content shakes with dramatic color distortion
@@ -202,25 +202,38 @@ export default function PageTransition({ tabKey, children }) {
     }
   }, [children, phase]);
 
+  // Pre-compute random scatter values once so they stay stable across renders
+  const blockRandom = useMemo(() => {
+    const data = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const angle = Math.random() * Math.PI * 2;
+        const magnitude = 25 + Math.random() * 50;
+        data.push({
+          dx: Math.cos(angle) * magnitude,
+          dy: Math.sin(angle) * magnitude,
+          rot: (Math.random() - 0.5) * 4,
+        });
+      }
+    }
+    return data;
+  }, []);
+
   // Generate block grid
   const renderBlocks = useCallback((animClass) => {
     const blocks = [];
+    const w = 100 / COLS;
+    const h = 100 / ROWS;
+    const isCover = animClass === "page-tx-block-cover";
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        const w = 100 / COLS;
-        const h = 100 / ROWS;
+        const idx = r * COLS + c;
         // Diagonal stagger from top-left
         const dist = (r + c) / (ROWS + COLS - 2);
-        const isCover = animClass === "page-tx-block-cover";
         const delay = dist * (isCover ? COVER_MS * 0.6 : REVEAL_MS * 0.55);
         const dur = isCover ? COVER_MS * 0.5 : REVEAL_MS * 0.6;
 
-        // Scatter direction for reveal
-        const angle = Math.random() * Math.PI * 2;
-        const magnitude = 25 + Math.random() * 50;
-        const dx = Math.cos(angle) * magnitude;
-        const dy = Math.sin(angle) * magnitude;
-        const rot = (Math.random() - 0.5) * 4;
+        const { dx, dy, rot } = blockRandom[idx];
 
         blocks.push(
           <div
@@ -246,7 +259,7 @@ export default function PageTransition({ tabKey, children }) {
       }
     }
     return blocks;
-  }, []);
+  }, [blockRandom]);
 
   const glitchClass = phase === "glitch" ? "page-tx-glitch" : "";
 

@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Eth } from "./Icons";
-import { getProvider } from "../api";
 import { getWethBalance, getEthBalance, formatEth } from "../lib/weth";
 import { createItemOffer, createTraitOffer, createCollectionOffer } from "../api-offers";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const EXPIRATION_OPTIONS = [
   { label: "1 hour", hours: 1 },
@@ -13,7 +13,13 @@ const EXPIRATION_OPTIONS = [
   { label: "30 days", hours: 720 },
 ];
 
-export default function MakeOfferModal({ nft, trait, collection, onClose, wallet, onConnect, addToast }) {
+export default function MakeOfferModal({ nft, trait, collection, onClose, wallet, onConnect, addToast, onSuccess }) {
+  const activeCollection = useActiveCollection();
+  const collectionName = activeCollection.name;
+  const collectionSlug = activeCollection.openseaSlug || activeCollection.slug;
+  const collectionContract = activeCollection.contract;
+  const modalRef = useRef(null);
+
   const [price, setPrice] = useState("");
   const [expiration, setExpiration] = useState(168);
   const [step, setStep] = useState("input"); // input | submitting | done
@@ -24,7 +30,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
   const isTraitOffer = !!trait;
   const isCollectionOffer = !!collection;
   const title = isCollectionOffer
-    ? "Collection Offer on Nakamigos"
+    ? `Collection Offer on ${collectionName}`
     : isTraitOffer
       ? `Offer on ${trait.key}: ${trait.value}`
       : `Make Offer on #${nft?.id}`;
@@ -62,6 +68,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
         result = await createCollectionOffer({
           priceEth: priceNum,
           expirationHours: expiration,
+          slug: collectionSlug,
         });
       } else if (isTraitOffer) {
         result = await createTraitOffer({
@@ -69,59 +76,86 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
           traitValue: trait.value,
           priceEth: priceNum,
           expirationHours: expiration,
+          slug: collectionSlug,
         });
       } else {
         result = await createItemOffer({
           tokenId: nft.id,
           priceEth: priceNum,
           expirationHours: expiration,
+          contract: collectionContract,
         });
       }
     } catch (err) {
       setStep("input");
-      addToast?.(err.message || "Offer failed", "error");
+      addToast?.("Offer failed. Please try again or check your wallet connection.", "error");
       return;
     }
 
     if (result.success) {
       setStep("done");
+      onSuccess?.();
       if (isCollectionOffer) {
-        addToast?.(`Collection offer placed: ${priceNum} WETH for any Nakamigos`, "success");
+        addToast?.(`Collection offer placed: ${priceNum} WETH for any ${collectionName}`, "success");
       } else if (isTraitOffer) {
-        addToast?.(`Trait offer placed: ${priceNum} WETH for any ${trait.key}: ${trait.value}`, "success");
+        addToast?.(`Trait offer placed: ${priceNum} WETH for any ${collectionName} with ${trait.key}: ${trait.value}`, "success");
       } else {
-        addToast?.(`Offer placed on #${nft.id} for ${priceNum} WETH`, "success");
+        addToast?.(`Offer placed on ${collectionName} #${nft.id} for ${priceNum} WETH`, "success");
       }
     } else if (result.error === "rejected") {
       setStep("input");
       addToast?.("Offer cancelled", "info");
+    } else if (result.error === "insufficient") {
+      setStep("input");
+      addToast?.("Insufficient ETH + WETH balance. You may need to wrap more ETH.", "error");
+    } else if (result.error === "build-failed") {
+      setStep("input");
+      addToast?.("Could not build this offer. Check that the collection supports offers.", "error");
+    } else if (result.error === "post-failed") {
+      setStep("input");
+      addToast?.("Offer was rejected. It may be below the minimum or the collection is not eligible.", "error");
     } else {
       setStep("input");
-      addToast?.(result.message || "Offer failed", "error");
+      addToast?.("Offer failed. Please try again.", "error");
     }
-  }, [wallet, onConnect, price, expiration, nft, trait, isTraitOffer, isCollectionOffer, addToast]);
+  }, [wallet, onConnect, price, expiration, nft, trait, isTraitOffer, isCollectionOffer, collectionSlug, collectionContract, collectionName, addToast, onSuccess]);
 
-  // Close on Escape — stopImmediatePropagation prevents parent modal from also closing
+  // Close on Escape + focus trap — stopImmediatePropagation prevents parent modal from also closing
   useEffect(() => {
     const h = (e) => {
       if (e.key === "Escape") {
         e.stopImmediatePropagation();
         onClose();
+        return;
+      }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
       }
     };
     window.addEventListener("keydown", h);
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
 
   const infoText = isCollectionOffer
-    ? "This offer applies to ANY Nakamigos NFT. The first owner to accept will fulfill the order. Uses WETH."
+    ? `This offer applies to ANY ${collectionName} NFT. The first owner to accept will fulfill the order. Uses WETH.`
     : isTraitOffer
-      ? "This offer applies to ANY Nakamigos with this trait. The first owner to accept will fulfill the order."
+      ? `This offer applies to ANY ${collectionName} with this trait. The first owner to accept will fulfill the order.`
       : "Offers use WETH (Wrapped ETH). If you don't have enough WETH, your ETH will be automatically wrapped.";
 
   return (
-    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }}>
+    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }} role="dialog" aria-modal="true" aria-label="Make Offer">
       <div
+        ref={modalRef}
         className="offer-modal"
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -131,11 +165,10 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
         }}
       >
         <button
+          className="modal-close"
           onClick={onClose}
-          style={{
-            position: "absolute", top: 12, right: 14, background: "none",
-            border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer",
-          }}
+          aria-label="Close modal"
+          style={{ position: "absolute", top: 12, right: 14 }}
         >{"\u2715"}</button>
 
         <div style={{
@@ -194,7 +227,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
 
             {/* Price input */}
             <div style={{ marginBottom: 16 }}>
-              <label style={{
+              <label htmlFor="offer-price-input" style={{
                 fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)",
                 letterSpacing: "0.06em", display: "block", marginBottom: 6,
               }}>
@@ -207,6 +240,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
               }}>
                 <Eth size={14} />
                 <input
+                  id="offer-price-input"
                   type="number"
                   step="0.001"
                   min="0"
@@ -221,19 +255,21 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
                 />
                 <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>WETH</span>
               </div>
-              {price && wethBal !== null && parseFloat(price) > 0 && (
+              {price && wethBal !== null && parseFloat(price) > 0 && (() => {
+                const [whole = "0", frac = ""] = price.split(".");
+                const priceWei = BigInt(whole) * BigInt(1e18) + BigInt((frac + "000000000000000000").slice(0, 18));
+                const needsWrap = priceWei > wethBal;
+                return (
                 <div style={{
                   fontFamily: "var(--mono)", fontSize: 10, marginTop: 6,
-                  color: BigInt(Math.floor(parseFloat(price) * 1e18)) > wethBal
-                    ? "var(--red, #e74c3c)"
-                    : "var(--green)",
+                  color: needsWrap ? "var(--red, #e74c3c)" : "var(--green)",
                 }}>
-                  {BigInt(Math.floor(parseFloat(price) * 1e18)) > wethBal
+                  {needsWrap
                     ? "ETH will be auto-wrapped to WETH during submission"
                     : "Sufficient WETH balance"
                   }
-                </div>
-              )}
+                </div>);
+              })()}
             </div>
 
             {/* Expiration */}

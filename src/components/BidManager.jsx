@@ -3,16 +3,10 @@ import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { fetchWalletNfts, shortenAddress, getProvider } from "../api";
 import { fetchTokenOffers, acceptOffer } from "../api-offers";
-import { CONTRACT, SEAPORT_ADDRESS, METADATA_BASE } from "../constants";
-
-const OPENSEA_KEY = import.meta.env.VITE_OPENSEA_API_KEY || "";
-function osHeaders() {
-  return {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-    ...(OPENSEA_KEY ? { "x-api-key": OPENSEA_KEY } : {}),
-  };
-}
+import { SEAPORT_ADDRESS } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
+import { openseaGet } from "../lib/proxy";
+import EmptyState from "./EmptyState";
 
 const TABS = ["My Bids", "Received Offers", "Bid History"];
 
@@ -46,13 +40,13 @@ const styles = {
     letterSpacing: "0.06em",
     padding: "10px 18px",
     cursor: "pointer",
-    color: active ? "var(--naka-gold, #d4a843)" : "var(--text-dim)",
-    borderBottom: active ? "2px solid var(--naka-gold, #d4a843)" : "2px solid transparent",
+    color: active ? "var(--gold)" : "var(--text-dim)",
+    borderBottom: active ? "2px solid var(--gold)" : "2px solid transparent",
     background: "none",
     border: "none",
     borderBottomWidth: 2,
     borderBottomStyle: "solid",
-    borderBottomColor: active ? "var(--naka-gold, #d4a843)" : "transparent",
+    borderBottomColor: active ? "var(--gold)" : "transparent",
     transition: "color 0.2s, border-color 0.2s",
   }),
   card: {
@@ -111,7 +105,7 @@ const styles = {
   btnCancel: {
     fontFamily: "var(--mono)",
     fontSize: 9,
-    color: "#f87171",
+    color: "var(--red)",
     background: "rgba(248,113,113,0.06)",
     border: "1px solid rgba(248,113,113,0.15)",
     borderRadius: 5,
@@ -171,31 +165,7 @@ const styles = {
     gap: 6,
     flexShrink: 0,
   },
-  skeleton: {
-    background: "var(--border)",
-    border: "1px solid var(--border)",
-    borderRadius: 10,
-    padding: "12px 16px",
-    marginBottom: 8,
-    display: "flex",
-    alignItems: "center",
-    gap: 14,
-    animation: "pulse 1.5s ease-in-out infinite",
-  },
-  skelThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 8,
-    background: "var(--border)",
-    flexShrink: 0,
-  },
-  skelLine: (w) => ({
-    height: 10,
-    borderRadius: 4,
-    background: "var(--border)",
-    width: w,
-    marginBottom: 6,
-  }),
+  // skeleton styles moved to SkeletonRows using shared .skeleton CSS class
   refreshNote: {
     fontFamily: "var(--mono)",
     fontSize: 9,
@@ -204,6 +174,10 @@ const styles = {
     marginBottom: 8,
   },
 };
+
+// Alchemy CDN fallback for collections without IPFS metadataBase
+const alchemyCdnUrl = (tokenId, contract) =>
+  `https://nft-cdn.alchemy.com/eth-mainnet/${contract}/${tokenId}`;
 
 // ═══ HELPERS ═══
 
@@ -218,26 +192,35 @@ function timeLeft(expiry) {
 }
 
 function bidStatus(order) {
-  const now = Date.now() / 1000;
-  if (order.cancelled) return { label: "Cancelled", color: "#f87171" };
+  if (order.cancelled) return { label: "Cancelled", color: "var(--red)" };
   if (order.finalized) return { label: "Fulfilled", color: "var(--green, #4ade80)" };
-  const endTime = order.protocol_data?.parameters?.endTime;
-  if (endTime && parseInt(endTime) < now) return { label: "Expired", color: "var(--text-dim)" };
-  return { label: "Active", color: "var(--naka-gold, #d4a843)" };
+  if (order.expiry && order.expiry.getTime() <= Date.now()) return { label: "Expired", color: "var(--text-dim)" };
+  return { label: "Active", color: "var(--gold)" };
+}
+
+function safePrice(wei) {
+  try {
+    if (!wei || wei === "0") return 0;
+    return Number(BigInt(wei) / BigInt(1e14)) / 1e4;
+  } catch {
+    return 0;
+  }
 }
 
 function normalizeOrder(order) {
   const params = order.protocol_data?.parameters;
   const offer = params?.offer?.[0];
-  const consideration = params?.consideration?.[0];
   const priceWei = offer?.startAmount || "0";
-  const tokenId = consideration?.identifierOrCriteria;
+  // In a Seaport bid the NFT is in consideration — find the ERC721/ERC1155 item (itemType >= 2)
+  const nftItem = (params?.consideration || []).find(c => Number(c.itemType) >= 2);
+  const tokenId = nftItem?.identifierOrCriteria ? String(nftItem.identifierOrCriteria) : null;
   return {
     orderHash: order.order_hash,
-    price: Number(BigInt(priceWei) / BigInt(1e14)) / 1e4,
+    price: safePrice(priceWei),
     priceWei,
     maker: params?.offerer,
     tokenId,
+    tokenContract: nftItem?.token || null,
     expiry: params?.endTime ? new Date(parseInt(params.endTime) * 1000) : null,
     protocolAddress: order.protocol_address,
     cancelled: order.cancelled,
@@ -249,11 +232,11 @@ function normalizeOrder(order) {
 
 function SkeletonRows({ count = 4 }) {
   return Array.from({ length: count }, (_, i) => (
-    <div key={i} style={styles.skeleton}>
-      <div style={styles.skelThumb} />
+    <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 16px", marginBottom: 8, display: "flex", alignItems: "center", gap: 14 }}>
+      <div className="skeleton" style={{ width: 52, height: 52, borderRadius: 8, flexShrink: 0, animationDelay: `${i * 60}ms` }} />
       <div style={{ flex: 1 }}>
-        <div style={styles.skelLine("60%")} />
-        <div style={styles.skelLine("35%")} />
+        <div className="skeleton" style={{ height: 10, borderRadius: 4, width: "60%", marginBottom: 6, animationDelay: `${i * 60}ms` }} />
+        <div className="skeleton" style={{ height: 10, borderRadius: 4, width: "35%", animationDelay: `${i * 60 + 30}ms` }} />
       </div>
     </div>
   ));
@@ -286,13 +269,14 @@ async function cancelBid(order) {
       return { error: "rejected", message: "Transaction cancelled" };
     }
     console.error("Cancel bid error:", err);
-    return { error: "failed", message: err.shortMessage || err.message || "Failed to cancel bid" };
+    return { error: "failed", message: "Failed to cancel bid" };
   }
 }
 
 // ═══ COMPONENT ═══
 
 export default function BidManager({ wallet, onConnect, addToast, onPick, tokens }) {
+  const collection = useActiveCollection();
   const [tab, setTab] = useState(0);
   const [myBids, setMyBids] = useState([]);
   const [receivedOffers, setReceivedOffers] = useState([]);
@@ -324,12 +308,12 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     if (!wallet) return;
     setLoadingBids(true);
     try {
-      const res = await fetch(
-        `https://api.opensea.io/api/v2/orders/ethereum/seaport/offers?maker=${wallet}&order_by=created_date&order_direction=desc`,
-        { headers: osHeaders() },
-      );
-      if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-      const data = await res.json();
+      const data = await openseaGet("orders/ethereum/seaport/offers", {
+        maker: wallet,
+        asset_contract_address: collection.contract,
+        order_by: "created_date",
+        order_direction: "desc",
+      });
       const orders = (data.orders || []).map(normalizeOrder);
       // Only active (not cancelled, not finalized, not expired)
       const now = Date.now();
@@ -340,14 +324,14 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     } finally {
       setLoadingBids(false);
     }
-  }, [wallet]);
+  }, [wallet, collection.contract]);
 
   // ═══ FETCH RECEIVED OFFERS ═══
   const fetchReceivedOffers = useCallback(async () => {
     if (!wallet) return;
     setLoadingReceived(true);
     try {
-      const { tokens: ownedNfts } = await fetchWalletNfts(wallet);
+      const { tokens: ownedNfts } = await fetchWalletNfts(wallet, collection.contract, collection.metadataBase);
       if (!ownedNfts || ownedNfts.length === 0) {
         setReceivedOffers([]);
         setLoadingReceived(false);
@@ -358,7 +342,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
       const batch = ownedNfts.slice(0, 20);
       const results = await Promise.all(
         batch.map(async (nft) => {
-          const offers = await fetchTokenOffers(nft.id);
+          const offers = await fetchTokenOffers(nft.id, collection.contract);
           return offers.map((o) => ({ ...o, tokenId: nft.id, tokenName: nft.name, tokenImage: nft.image }));
         }),
       );
@@ -370,19 +354,19 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     } finally {
       setLoadingReceived(false);
     }
-  }, [wallet]);
+  }, [wallet, collection.contract]);
 
   // ═══ FETCH BID HISTORY ═══
   const fetchBidHistory = useCallback(async () => {
     if (!wallet) return;
     setLoadingHistory(true);
     try {
-      const res = await fetch(
-        `https://api.opensea.io/api/v2/orders/ethereum/seaport/offers?maker=${wallet}&order_by=created_date&order_direction=desc`,
-        { headers: osHeaders() },
-      );
-      if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-      const data = await res.json();
+      const data = await openseaGet("orders/ethereum/seaport/offers", {
+        maker: wallet,
+        asset_contract_address: collection.contract,
+        order_by: "created_date",
+        order_direction: "desc",
+      });
       const orders = (data.orders || []).map(normalizeOrder);
       // History = cancelled, expired, or fulfilled
       const now = Date.now();
@@ -393,7 +377,15 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     } finally {
       setLoadingHistory(false);
     }
-  }, [wallet]);
+  }, [wallet, collection.contract]);
+
+  // Clear data when collection changes to avoid stale cross-collection display
+  useEffect(() => {
+    setMyBids([]);
+    setReceivedOffers([]);
+    setBidHistory([]);
+    setFetchError(null);
+  }, [collection.contract]);
 
   // ═══ DATA FETCHING ═══
   const fetchCurrentTab = useCallback(() => {
@@ -422,12 +414,12 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     const result = await cancelBid(bid);
 
     if (result.success) {
-      addToast?.(`Bid cancelled! tx: ${result.hash.slice(0, 10)}...`, "success");
+      addToast?.("Bid cancelled successfully!", "success");
       setMyBids((prev) => prev.filter((b) => b.orderHash !== bid.orderHash));
     } else if (result.error === "rejected") {
-      addToast?.("Transaction cancelled", "info");
+      addToast?.("Bid cancellation was declined in your wallet.", "info");
     } else {
-      addToast?.(result.message || "Failed to cancel bid", "error");
+      addToast?.("Failed to cancel bid. Please try again.", "error");
     }
     setCancelling(null);
   }, [addToast]);
@@ -440,12 +432,12 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     const result = await acceptOffer(offer);
 
     if (result.success) {
-      addToast?.(`Offer accepted! tx: ${result.hash.slice(0, 10)}...`, "success");
+      addToast?.("Offer accepted successfully!", "success");
       setReceivedOffers((prev) => prev.filter((o) => o.orderHash !== offer.orderHash));
     } else if (result.error === "rejected") {
-      addToast?.("Transaction cancelled", "info");
+      addToast?.("Offer acceptance was declined in your wallet.", "info");
     } else {
-      addToast?.(result.message || "Failed to accept offer", "error");
+      addToast?.("Failed to accept offer. Please try again.", "error");
     }
     setAccepting(null);
   }, [wallet, addToast]);
@@ -460,10 +452,17 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
   if (!wallet) {
     return (
       <div style={styles.container}>
-        <div style={styles.title}>Bid Manager</div>
-        <div style={styles.empty}>
-          <div style={{ marginBottom: 8 }}>Connect your wallet to manage bids</div>
-          <button style={styles.btnConnect} onClick={onConnect}>
+        <div className="wallet-connect-prompt">
+          <div className="wallet-connect-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+            </svg>
+          </div>
+          <h3 className="wallet-connect-title">Connect Your Wallet</h3>
+          <p className="wallet-connect-desc">
+            Connect your wallet to manage bids, view received offers, and track your {collection.name} bid history.
+          </p>
+          <button className="btn-primary wallet-connect-btn" onClick={onConnect}>
             Connect Wallet
           </button>
         </div>
@@ -488,7 +487,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
       </div>
 
       {fetchError && (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "#f87171", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, padding: "10px 14px", marginBottom: 12 }}>
+        <div className="error-banner" style={{ margin: "0 0 12px" }}>
           {fetchError}
         </div>
       )}
@@ -499,32 +498,34 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           {loadingBids ? (
             <SkeletonRows count={4} />
           ) : myBids.length === 0 ? (
-            <div style={styles.empty}>No active bids. Place offers on NFTs to see them here.</div>
+            <EmptyState type="bids" />
           ) : (
             myBids.map((bid) => {
               const token = resolveToken(bid.tokenId);
-              const name = token?.name || (bid.tokenId ? `Nakamigos #${bid.tokenId}` : "Collection Offer");
-              const image = token?.image || (bid.tokenId ? `${METADATA_BASE}/${bid.tokenId}.png` : null);
+              const name = token?.name || (bid.tokenId ? `${collection.name} #${bid.tokenId}` : "Collection Offer");
+              const image = token?.image || (bid.tokenId && collection.metadataBase ? `${collection.metadataBase}/${bid.tokenId}.png` : null)
+                || (bid.tokenId ? alchemyCdnUrl(bid.tokenId, collection.contract) : null);
+              const nftForImage = token || { id: bid.tokenId, image, name };
 
               return (
                 <div key={bid.orderHash} style={styles.card}>
-                  {image && (
+                  {bid.tokenId && (
                     <div
                       style={styles.nftThumb}
                       onClick={() => token && onPick?.(token)}
                     >
-                      <NftImage nft={token || { id: bid.tokenId, image, name }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <NftImage nft={nftForImage} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     </div>
                   )}
                   <div style={styles.cardInfo}>
                     <div style={styles.cardName}>{name}</div>
                     <div style={styles.cardMeta}>
                       <span>{timeLeft(bid.expiry)}</span>
-                      <span style={styles.status("var(--naka-gold, #d4a843)")}>Active</span>
+                      <span style={styles.status("var(--gold)")}>Active</span>
                     </div>
                   </div>
                   <div style={styles.price}>
-                    <Eth size={12} /> {bid.price.toFixed(4)}
+                    <Eth size={12} /> {(bid.price || 0).toFixed(4)}
                   </div>
                   <div style={styles.actions}>
                     <button
@@ -548,21 +549,25 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           {loadingReceived ? (
             <SkeletonRows count={4} />
           ) : receivedOffers.length === 0 ? (
-            <div style={styles.empty}>No offers received on your NFTs.</div>
+            <EmptyState type="bidsReceived" />
           ) : (
             receivedOffers.map((offer, i) => {
               const token = resolveToken(offer.tokenId);
-              const name = offer.tokenName || token?.name || `Nakamigos #${offer.tokenId}`;
-              const image = offer.tokenImage || token?.image || `${METADATA_BASE}/${offer.tokenId}.png`;
+              const name = offer.tokenName || token?.name || `${collection.name} #${offer.tokenId}`;
+              const image = offer.tokenImage || token?.image || (offer.tokenId && collection.metadataBase ? `${collection.metadataBase}/${offer.tokenId}.png` : null)
+                || (offer.tokenId ? alchemyCdnUrl(offer.tokenId, collection.contract) : null);
+              const nftForImage = token || { id: offer.tokenId, image, name };
 
               return (
                 <div key={offer.orderHash || i} style={styles.card}>
-                  <div
-                    style={styles.nftThumb}
-                    onClick={() => token && onPick?.(token)}
-                  >
-                    <NftImage nft={token || { id: offer.tokenId, image, name }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                  </div>
+                  {offer.tokenId && (
+                    <div
+                      style={styles.nftThumb}
+                      onClick={() => token && onPick?.(token)}
+                    >
+                      <NftImage nft={nftForImage} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
+                  )}
                   <div style={styles.cardInfo}>
                     <div style={styles.cardName}>{name}</div>
                     <div style={styles.cardMeta}>
@@ -571,7 +576,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
                     </div>
                   </div>
                   <div style={styles.price}>
-                    <Eth size={12} /> {offer.price.toFixed(4)}
+                    <Eth size={12} /> {(offer.price || 0).toFixed(4)}
                   </div>
                   <div style={styles.actions}>
                     <button
@@ -601,22 +606,24 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           {loadingHistory ? (
             <SkeletonRows count={4} />
           ) : bidHistory.length === 0 ? (
-            <div style={styles.empty}>No bid history yet.</div>
+            <EmptyState type="history" />
           ) : (
             bidHistory.map((bid) => {
               const token = resolveToken(bid.tokenId);
-              const name = token?.name || (bid.tokenId ? `Nakamigos #${bid.tokenId}` : "Collection Offer");
-              const image = token?.image || (bid.tokenId ? `${METADATA_BASE}/${bid.tokenId}.png` : null);
+              const name = token?.name || (bid.tokenId ? `${collection.name} #${bid.tokenId}` : "Collection Offer");
+              const image = token?.image || (bid.tokenId && collection.metadataBase ? `${collection.metadataBase}/${bid.tokenId}.png` : null)
+                || (bid.tokenId ? alchemyCdnUrl(bid.tokenId, collection.contract) : null);
+              const nftForImage = token || { id: bid.tokenId, image, name };
               const status = bidStatus(bid);
 
               return (
                 <div key={bid.orderHash} style={{ ...styles.card, opacity: 0.7 }}>
-                  {image && (
+                  {bid.tokenId && (
                     <div
                       style={styles.nftThumb}
                       onClick={() => token && onPick?.(token)}
                     >
-                      <NftImage nft={token || { id: bid.tokenId, image, name }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <NftImage nft={nftForImage} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     </div>
                   )}
                   <div style={styles.cardInfo}>
@@ -629,7 +636,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
                     </div>
                   </div>
                   <div style={styles.price}>
-                    <Eth size={12} /> {bid.price.toFixed(4)}
+                    <Eth size={12} /> {(bid.price || 0).toFixed(4)}
                   </div>
                 </div>
               );

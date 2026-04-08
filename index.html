@@ -3,33 +3,77 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Nakamigos — The Gallery</title>
-    <meta name="description" content="A premium community marketplace for Nakamigos holders on Ethereum Mainnet" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23c8a850'/><text y='72' x='50' text-anchor='middle' font-size='60' font-family='serif' font-weight='700' fill='%23000'>N</text></svg>" />
+    <title>The Gallery — NFT Marketplace for Nakamigos, GNSS Art & More</title>
+    <meta name="description" content="A premium multi-collection NFT marketplace on Ethereum — browse, trade, and explore Nakamigos, GNSS Art, Jungle Bay, and more." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23c8a850'/><text y='72' x='50' text-anchor='middle' font-size='60' font-family='serif' font-weight='700' fill='%23000'>G</text></svg>" />
     <link rel="canonical" href="https://nakamigos.gallery/" />
     <!-- Preconnect to API hosts -->
     <link rel="preconnect" href="https://eth-mainnet.g.alchemy.com" crossorigin />
     <link rel="preconnect" href="https://api.opensea.io" crossorigin />
     <link rel="preconnect" href="https://api.reservoir.tools" crossorigin />
     <link rel="preconnect" href="https://alchemy.mypinata.cloud" crossorigin />
+    <link rel="preconnect" href="https://nft-cdn.alchemy.com" crossorigin />
     <!-- OpenGraph -->
-    <meta property="og:title" content="Nakamigos — The Gallery" />
-    <meta property="og:description" content="Browse, trade, and explore the full Nakamigos collection on Ethereum." />
+    <meta property="og:title" content="The Gallery — NFT Marketplace for Nakamigos & More" />
+    <meta property="og:description" content="A premium multi-collection NFT marketplace on Ethereum — browse, trade, and explore Nakamigos, GNSS Art, Jungle Bay, and more." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://nakamigos.gallery/" />
     <meta property="og:image" content="https://nakamigos.gallery/splash/skeleton.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:site_name" content="The Gallery" />
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Nakamigos — The Gallery" />
-    <meta name="twitter:description" content="Browse, trade, and explore the full Nakamigos collection on Ethereum." />
+    <meta name="twitter:site" content="@nakamigos" />
+    <meta name="twitter:title" content="The Gallery — NFT Marketplace for Nakamigos & More" />
+    <meta name="twitter:description" content="A premium multi-collection NFT marketplace on Ethereum — browse, trade, and explore Nakamigos, GNSS Art, Jungle Bay, and more." />
     <meta name="twitter:image" content="https://nakamigos.gallery/splash/skeleton.png" />
     <meta name="theme-color" content="#09090b" />
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="The Gallery" />
+    <link rel="apple-touch-icon" href="/splash/icon-192.png" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { background: #09090b; overflow-x: hidden; }
     </style>
+    <script>
+      // Apply saved theme before first paint to prevent flash
+      (function(){
+        var K='nakamigos_theme',B={default:'#09090b',midnight:'#070810',sovereign:'#0a0e1a'},
+        T={
+          default:{'--bg':'#09090b','--surface':'#101012','--surface-glass':'rgba(16,16,18,0.6)','--surface-hover':'#151517','--border':'rgba(255,255,255,0.04)','--border-gold':'rgba(200,170,100,0.08)','--text':'#e5e5e5','--text-dim':'#888','--text-muted':'#6b6b6b','--text-faint':'#555','--card':'#131315'},
+          midnight:{'--bg':'#070810','--surface':'#0d0e16','--surface-glass':'rgba(12,14,22,0.6)','--surface-hover':'#12131d','--border':'rgba(100,160,235,0.06)','--border-gold':'rgba(100,160,235,0.1)','--text':'#e0e8f0','--text-dim':'#5a6a80','--text-muted':'#3a4558','--text-faint':'#2a3345','--card':'#0a0b14','--gold':'#4fc3f7','--gold-dim':'#39a0d4','--gold-glow':'rgba(79,195,247,0.25)','--naka-blue':'#81d4fa','--naka-sky':'#b3e5fc','--naka-glow':'rgba(79,195,247,0.2)','--green':'#4ade80','--red':'#ff6b6b','--yellow':'#fdd835','--purple':'#b388ff'},
+          sovereign:{'--bg':'#0a0e1a','--surface':'#0f1426','--surface-glass':'rgba(15,20,38,0.7)','--surface-hover':'#141a30','--border':'rgba(200,170,100,0.08)','--border-gold':'rgba(200,170,100,0.15)','--text':'#e8dcc8','--text-dim':'#8a7e6a','--text-muted':'#5a5040','--text-faint':'#3a3228','--card':'#0d1220'}
+        };
+        try{
+          var s=localStorage.getItem(K);
+          if(s&&T[s]){
+            var r=document.documentElement,v=T[s];
+            for(var p in v) r.style.setProperty(p,v[p]);
+            // Set body bg + class immediately via style tag (body doesn't exist yet)
+            var st=document.createElement('style');
+            st.textContent='body{background:'+B[s]+' !important}';
+            document.head.appendChild(st);
+            // Also update meta theme-color to match
+            var mc=document.querySelector('meta[name="theme-color"]');
+            if(mc) mc.setAttribute('content',B[s]);
+            // Store theme id so body tag can pick it up synchronously
+            document.documentElement.setAttribute('data-theme',s);
+            // Apply body class as early as possible — try both DOMContentLoaded and a synchronous write
+            document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('theme-'+s)});
+          }
+        }catch(e){}
+      })();
+    </script>
   </head>
   <body>
+    <script>
+      // Apply theme class synchronously on body before any render (prevents FOUC)
+      (function(){try{var t=document.documentElement.getAttribute('data-theme');if(t)document.body.classList.add('theme-'+t)}catch(e){}})();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

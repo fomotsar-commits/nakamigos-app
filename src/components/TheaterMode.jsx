@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import NftImage from "./NftImage";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 /* ─── Ambient Particle Canvas ─── */
 function AmbientParticles({ width, height }) {
@@ -34,7 +35,21 @@ function AmbientParticles({ width, height }) {
     }
 
     let raf;
+    let paused = false;
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        paused = true;
+        cancelAnimationFrame(raf);
+      } else {
+        paused = false;
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     const draw = (t) => {
+      if (paused) return;
       ctx.clearRect(0, 0, c.width, c.height);
       particlesRef.current.forEach((p) => {
         const pulse = Math.sin(t * p.pulseSpeed + p.pulseOffset) * 0.5 + 0.5;
@@ -54,7 +69,13 @@ function AmbientParticles({ width, height }) {
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVisibility);
+      // Dispose canvas context to free GPU memory
+      c.width = 0;
+      c.height = 0;
+    };
   }, [width, height]);
 
   return (
@@ -99,6 +120,7 @@ function ensureKeyframes() {
 
 /* ─── Main Component ─── */
 export default function TheaterMode({ nft, onClose, isFavorite, onToggleFavorite }) {
+  const collection = useActiveCollection();
   const [showTraits, setShowTraits] = useState(false);
   const [visible, setVisible] = useState(false);
   const [dimensions, setDimensions] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -136,7 +158,8 @@ export default function TheaterMode({ nft, onClose, isFavorite, onToggleFavorite
 
   if (!nft) return null;
 
-  const hasRank = nft.rank && nft.rank <= 5000;
+  const supply = collection.supply || 10000;
+  const hasRank = nft.rank && nft.rank <= supply;
   const attrs = nft.attributes || [];
 
   /* ─── Styles ─── */
@@ -260,7 +283,7 @@ export default function TheaterMode({ nft, onClose, isFavorite, onToggleFavorite
 
   const favBtn = {
     ...hudBtn,
-    color: isFavorite ? "#ff6464" : "var(--text-dim)",
+    color: isFavorite ? "var(--red)" : "var(--text-dim)",
     fontSize: 18,
   };
 
@@ -336,7 +359,7 @@ export default function TheaterMode({ nft, onClose, isFavorite, onToggleFavorite
     borderRight: showTraits ? "none" : "1px solid rgba(255,255,255,0.08)",
     borderLeft: showTraits ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(255,255,255,0.08)",
     borderRadius: showTraits ? "6px 0 0 6px" : "6px 0 0 6px",
-    color: "#777",
+    color: "var(--text-dim)",
     cursor: "pointer",
     padding: "12px 8px",
     fontSize: 12,

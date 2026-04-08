@@ -1,23 +1,18 @@
-import { useState, useEffect } from "react";
 import { Eth } from "./Icons";
-import { fetchTraitOffers } from "../api-offers";
+import { useTraitOffers } from "../hooks/useOffers";
+import EmptyState from "./EmptyState";
 
 export default function TraitBidPanel({ traitKey, traitValue, matchCount, wallet, onConnect, addToast, onMakeOffer }) {
-  const [traitOffers, setTraitOffers] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    fetchTraitOffers().then((data) => {
-      setTraitOffers(data);
-      setLoading(false);
-    }).catch(() => setLoading(false));
-  }, []);
+  const { data: traitOffers = {}, isLoading: loading } = useTraitOffers();
 
   const offerData = traitOffers?.[traitKey]?.[traitValue];
-  const bestPrice = offerData?.price?.value
-    ? parseFloat(offerData.price.value) / 1e18
-    : null;
+  let bestPrice = null;
+  try {
+    if (offerData?.price?.value) {
+      const raw = Number(BigInt(offerData.price.value) * 10000n / BigInt(1e18)) / 10000;
+      bestPrice = Number.isFinite(raw) ? raw : null;
+    }
+  } catch { bestPrice = null; }
   const offerCount = offerData?.count || 0;
 
   return (
@@ -34,7 +29,7 @@ export default function TraitBidPanel({ traitKey, traitValue, matchCount, wallet
             TRAIT OFFERS
           </div>
           <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
-            {matchCount} NFTs have this trait
+            {matchCount != null ? `${matchCount} NFTs have this trait` : "Trait offers"}
           </div>
         </div>
         <button
@@ -47,8 +42,8 @@ export default function TraitBidPanel({ traitKey, traitValue, matchCount, wallet
       </div>
 
       {loading ? (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)" }}>
-          Loading trait offers...
+        <div style={{ padding: "8px 0" }}>
+          <div className="skeleton" style={{ height: 36, borderRadius: 8 }} />
         </div>
       ) : bestPrice ? (
         <div style={{
@@ -57,7 +52,7 @@ export default function TraitBidPanel({ traitKey, traitValue, matchCount, wallet
           <div>
             <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-dim)" }}>BEST OFFER</div>
             <div style={{ fontFamily: "var(--display)", fontSize: 16, fontWeight: 600, color: "var(--gold)", marginTop: 2 }}>
-              <Eth size={11} /> {bestPrice.toFixed(4)}
+              <Eth size={11} /> {Number.isFinite(bestPrice) ? bestPrice.toFixed(4) : "—"}
             </div>
           </div>
           <div>
@@ -68,9 +63,7 @@ export default function TraitBidPanel({ traitKey, traitValue, matchCount, wallet
           </div>
         </div>
       ) : (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)" }}>
-          No trait offers yet. Place the first bid!
-        </div>
+        <EmptyState type="traitOffers" compact />
       )}
     </div>
   );

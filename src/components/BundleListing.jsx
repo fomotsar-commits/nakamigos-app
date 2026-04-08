@@ -1,18 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { getProvider } from "../api";
-import { CONTRACT, SEAPORT_ADDRESS, OPENSEA_FEE_RECIPIENT, OPENSEA_FEE_BPS, PLATFORM_FEE_RECIPIENT, PLATFORM_FEE_BPS } from "../constants";
+import { SEAPORT_ADDRESS, SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, CONDUIT_KEY, CONDUIT_ADDRESS, OPENSEA_FEE_RECIPIENT, OPENSEA_FEE_BPS, PLATFORM_FEE_RECIPIENT, PLATFORM_FEE_BPS } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
+import { openseaPost } from "../lib/proxy";
 
-const OPENSEA_KEY = import.meta.env.VITE_OPENSEA_API_KEY || "";
-
-function osHeaders() {
-  return {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-    ...(OPENSEA_KEY ? { "x-api-key": OPENSEA_KEY } : {}),
-  };
-}
 
 const DURATION_OPTIONS = [
   { label: "1 day", hours: 24 },
@@ -22,21 +15,39 @@ const DURATION_OPTIONS = [
   { label: "6 months", hours: 4320 },
 ];
 
-const CONDUIT_KEY = "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000";
-const CONDUIT_ADDRESS = "0x1E0049783F008A0085193E00003D00cd54003c71";
-
 export default function BundleListing({ nfts, wallet, onClose, addToast, onConnect }) {
+  const collection = useActiveCollection();
   const [selected, setSelected] = useState(new Set());
   const [price, setPrice] = useState("");
   const [duration, setDuration] = useState(168);
   const [step, setStep] = useState("input"); // input | approving | signing | posting | done
   const [stepLabel, setStepLabel] = useState("");
+  const modalRef = useRef(null);
 
-  // Close on Escape
+  // Close on Escape + focus trap
   useEffect(() => {
-    const h = (e) => { if (e.key === "Escape") onClose(); };
+    const h = (e) => {
+      if (e.key === "Escape") { onClose(); return; }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+        } else {
+          if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
+    };
     window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    document.body.style.overflow = "hidden";
+    const closeBtn = modalRef.current?.querySelector('[aria-label="Close modal"]');
+    closeBtn?.focus();
+    return () => {
+      window.removeEventListener("keydown", h);
+      document.body.style.overflow = "";
+    };
   }, [onClose]);
 
   const toggleSelect = useCallback((id) => {
@@ -76,6 +87,7 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
     if (!wallet) { onConnect?.(); return; }
     if (selected.size < 2) { addToast?.("Select at least 2 NFTs for a bundle", "error"); return; }
     if (!isValidPrice) { addToast?.("Enter a valid price", "error"); return; }
+    if (priceNum < 0.0001) { addToast?.("Price too low (min 0.0001 ETH)", "error"); return; }
 
     try {
       const { ethers } = await import("ethers");
@@ -95,7 +107,7 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
         "function isApprovedForAll(address owner, address operator) view returns (bool)",
         "function setApprovalForAll(address operator, bool approved)",
       ];
-      const nftContract = new ethers.Contract(CONTRACT, erc721ABI, signer);
+      const nftContract = new ethers.Contract(collection.contract, erc721ABI, signer);
       const isApproved = await nftContract.isApprovedForAll(sellerAddress, CONDUIT_ADDRESS);
 
       if (!isApproved) {
@@ -118,7 +130,7 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
       // Offer: one ERC-721 item per selected NFT
       const offer = selectedNfts.map((nft) => ({
         itemType: 2, // ERC721
-        token: CONTRACT,
+        token: collection.contract,
         identifierOrCriteria: String(nft.id),
         startAmount: "1",
         endAmount: "1",
@@ -175,78 +187,32 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
       const counter = await seaport.getCounter(sellerAddress);
 
       // Step 4: Sign EIP-712
-      const domain = {
-        name: "Seaport",
-        version: "1.6",
-        chainId: 1,
-        verifyingContract: SEAPORT_ADDRESS,
-      };
-
-      const types = {
-        OrderComponents: [
-          { name: "offerer", type: "address" },
-          { name: "zone", type: "address" },
-          { name: "offer", type: "OfferItem[]" },
-          { name: "consideration", type: "ConsiderationItem[]" },
-          { name: "orderType", type: "uint8" },
-          { name: "startTime", type: "uint256" },
-          { name: "endTime", type: "uint256" },
-          { name: "zoneHash", type: "bytes32" },
-          { name: "salt", type: "uint256" },
-          { name: "conduitKey", type: "bytes32" },
-          { name: "counter", type: "uint256" },
-        ],
-        OfferItem: [
-          { name: "itemType", type: "uint8" },
-          { name: "token", type: "address" },
-          { name: "identifierOrCriteria", type: "uint256" },
-          { name: "startAmount", type: "uint256" },
-          { name: "endAmount", type: "uint256" },
-        ],
-        ConsiderationItem: [
-          { name: "itemType", type: "uint8" },
-          { name: "token", type: "address" },
-          { name: "identifierOrCriteria", type: "uint256" },
-          { name: "startAmount", type: "uint256" },
-          { name: "endAmount", type: "uint256" },
-          { name: "recipient", type: "address" },
-        ],
-      };
-
       const signData = { ...orderParameters, counter: counter.toString() };
-      const signature = await signer.signTypedData(domain, types, signData);
+      const signature = await signer.signTypedData(SEAPORT_DOMAIN, SEAPORT_ORDER_TYPES, signData);
 
       // Step 5: POST to OpenSea
       setStep("posting");
       setStepLabel("Posting bundle listing...");
 
-      const postRes = await fetch(
-        `https://api.opensea.io/api/v2/orders/ethereum/seaport/listings`,
-        {
-          method: "POST",
-          headers: osHeaders(),
-          body: JSON.stringify({
-            parameters: {
-              ...orderParameters,
-              totalOriginalConsiderationItems: orderParameters.consideration.length,
-            },
-            signature,
-            protocol_address: SEAPORT_ADDRESS,
-          }),
-        },
-      );
-
-      if (!postRes.ok) {
-        const errBody = await postRes.text();
-        console.error("OpenSea bundle listing POST failed:", postRes.status, errBody);
-        addToast?.(`OpenSea rejected the bundle listing (${postRes.status})`, "error");
+      try {
+        await openseaPost("orders/ethereum/seaport/listings", {
+          parameters: {
+            ...orderParameters,
+            totalOriginalConsiderationItems: orderParameters.consideration.length,
+          },
+          signature,
+          protocol_address: SEAPORT_ADDRESS,
+        });
+      } catch (err) {
+        console.error("OpenSea bundle listing POST failed:", err.message);
+        addToast?.("OpenSea rejected the bundle listing", "error");
         setStep("input");
         return;
       }
 
       setStep("done");
       setStepLabel("Bundle Listed!");
-      addToast?.(`Bundle of ${selected.size} NFTs listed for ${priceNum} ETH`, "success");
+      addToast?.(`Bundle of ${selected.size} ${collection.name} NFTs listed for ${priceNum} ETH`, "success");
     } catch (err) {
       if (err.code === 4001 || err.code === "ACTION_REJECTED") {
         setStep("input");
@@ -255,17 +221,18 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
       }
       console.error("Bundle listing error:", err);
       setStep("input");
-      addToast?.(err.shortMessage || err.message || "Failed to create bundle listing", "error");
+      addToast?.("Failed to create bundle listing. Please try again or check your wallet connection.", "error");
     }
-  }, [wallet, onConnect, price, priceNum, isValidPrice, duration, selected, selectedNfts, addToast]);
+  }, [wallet, onConnect, price, priceNum, isValidPrice, duration, selected, selectedNfts, addToast, collection]);
 
   // Step indicator dots
   const steps = ["approving", "signing", "posting", "done"];
   const currentStepIndex = steps.indexOf(step);
 
   return (
-    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }}>
+    <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }} role="dialog" aria-modal="true" aria-label="Bundle Listing">
       <div
+        ref={modalRef}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: "var(--card)", border: "1px solid var(--border)",
@@ -276,11 +243,10 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
       >
         {/* Close button */}
         <button
+          className="modal-close"
           onClick={onClose}
-          style={{
-            position: "absolute", top: 12, right: 14, background: "none",
-            border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer",
-          }}
+          aria-label="Close modal"
+          style={{ position: "absolute", top: 12, right: 14 }}
         >{"\u2715"}</button>
 
         {/* Type label */}
@@ -296,7 +262,7 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
           fontFamily: "var(--display)", fontSize: 18, fontWeight: 600,
           color: "var(--text)", marginBottom: 16,
         }}>
-          List NFT Bundle for Sale
+          List {collection.name} Bundle for Sale
         </div>
 
         {step === "done" ? (
@@ -313,10 +279,10 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
               </svg>
             </div>
             <div style={{ fontFamily: "var(--display)", fontSize: 16, color: "var(--green)", marginBottom: 8 }}>
-              Bundle Listed!
+              {collection.name} Bundle Listed!
             </div>
             <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>
-              {selected.size} NFTs bundled for {priceNum} ETH on OpenSea.
+              {selected.size} {collection.name} NFTs bundled for {priceNum} ETH on OpenSea.
             </div>
             <div style={{
               display: "flex", flexWrap: "wrap", gap: 6,
@@ -598,7 +564,7 @@ export default function BundleListing({ nfts, wallet, onClose, addToast, onConne
             <button
               className="btn-primary"
               style={{ width: "100%", textAlign: "center", fontSize: 12 }}
-              disabled={isSubmitting || (!wallet && false) || (wallet && !canSubmit)}
+              disabled={isSubmitting || (wallet && !canSubmit)}
               onClick={handleSubmit}
             >
               {isSubmitting

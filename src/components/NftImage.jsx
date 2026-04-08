@@ -1,21 +1,57 @@
 import { useState, useEffect, memo } from "react";
-import { CONTRACT } from "../constants";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-// Alchemy NFT image CDN — direct URL, no API call needed
-const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
-const alchemyCdnUrl = (tokenId) =>
-  `https://nft-cdn.alchemy.com/eth-mainnet/${CONTRACT}/${tokenId}`;
+// Alchemy NFT image CDN — direct URL, no API key needed
+const alchemyCdnUrl = (tokenId, contract) =>
+  `https://nft-cdn.alchemy.com/eth-mainnet/${contract}/${tokenId}`;
 
-// Alchemy metadata API fallback — fetch image URL from metadata
-const alchemyMetadata = (tokenId) =>
-  `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}/getNFTMetadata?contractAddress=${CONTRACT}&tokenId=${tokenId}&refreshCache=false`;
+// Alchemy metadata API fallback — routed through server proxy to hide API key
+const alchemyMetadataProxy = (tokenId, contract) =>
+  `/api/alchemy?endpoint=getNFTMetadata&contractAddress=${contract}&tokenId=${tokenId}`;
 
-// Cache: maps tokenId -> resolved image URL (survives across renders)
+// Cache: maps tokenId -> { url, ts } (survives across renders, TTL for failed entries)
 const resolvedUrls = new Map();
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const MAX_CACHE_SIZE = 2000; // Prevent unbounded growth when browsing many collections
 
-export default memo(function NftImage({ nft, style, className, large }) {
+function evictOldest() {
+  if (resolvedUrls.size <= MAX_CACHE_SIZE) return;
+  // Map iterates in insertion order — delete the oldest entries
+  const toRemove = resolvedUrls.size - MAX_CACHE_SIZE;
+  let removed = 0;
+  for (const key of resolvedUrls.keys()) {
+    if (removed >= toRemove) break;
+    resolvedUrls.delete(key);
+    removed++;
+  }
+}
+
+function getCachedUrl(id) {
+  const entry = resolvedUrls.get(id);
+  if (!entry) return null;
+  // If it was a failure sentinel and TTL has expired, evict and retry
+  if (entry.failed && Date.now() - entry.ts > CACHE_TTL) {
+    resolvedUrls.delete(id);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedUrl(id, url) {
+  resolvedUrls.set(id, { url, ts: Date.now(), failed: false });
+  evictOldest();
+}
+
+function setCachedFailed(id) {
+  resolvedUrls.set(id, { url: null, ts: Date.now(), failed: true });
+  evictOldest();
+}
+
+export default memo(function NftImage({ nft, style, className, large, priority }) {
+  const collection = useActiveCollection();
+  const cacheKey = `${collection.contract}:${nft.id}`;
   const [failCount, setFailCount] = useState(0);
-  const [dynamicSrc, setDynamicSrc] = useState(() => resolvedUrls.get(nft.id) || null);
+  const [dynamicSrc, setDynamicSrc] = useState(() => getCachedUrl(cacheKey));
 
   const primarySrc = large
     ? (nft.imageLarge || nft.image)
@@ -25,16 +61,16 @@ export default memo(function NftImage({ nft, style, className, large }) {
 
   useEffect(() => {
     setFailCount(0);
-    setDynamicSrc(resolvedUrls.get(nft.id) || null);
-  }, [nft.id, primarySrc]);
+    setDynamicSrc(getCachedUrl(cacheKey));
+  }, [cacheKey, primarySrc]);
 
   const handleError = async () => {
     if (failCount === 0 && nft.id) {
       // First failure: try Alchemy CDN direct URL
       setFailCount(1);
-      const cdnUrl = alchemyCdnUrl(nft.id);
+      const cdnUrl = alchemyCdnUrl(nft.id, collection.contract);
       setDynamicSrc(cdnUrl);
-      resolvedUrls.set(nft.id, cdnUrl);
+      setCachedUrl(cacheKey, cdnUrl);
       return;
     }
 
@@ -42,22 +78,24 @@ export default memo(function NftImage({ nft, style, className, large }) {
       // Second failure: try fetching URL from Alchemy metadata API
       setFailCount(2);
       try {
-        const res = await fetch(alchemyMetadata(nft.id));
+        const res = await fetch(alchemyMetadataProxy(nft.id, collection.contract));
         if (res.ok) {
           const data = await res.json();
-          const url = data.image?.cachedUrl || data.image?.pngUrl || data.image?.originalUrl;
+          const url = data.image?.cachedUrl || data.image?.pngUrl || data.image?.originalUrl || data.raw?.metadata?.image;
           if (url) {
             setDynamicSrc(url);
-            resolvedUrls.set(nft.id, url);
+            setCachedUrl(cacheKey, url);
             return;
           }
         }
       } catch { /* fall through to placeholder */ }
+      setCachedFailed(cacheKey);
       setFailCount(3);
       return;
     }
 
     // All fallbacks exhausted
+    setCachedFailed(cacheKey);
     setFailCount(3);
   };
 
@@ -65,7 +103,7 @@ export default memo(function NftImage({ nft, style, className, large }) {
     return (
       <div className="nft-placeholder" style={style}>
         <div style={{ textAlign: "center" }}>
-          <div className="nft-placeholder-icon">N</div>
+          <div className="nft-placeholder-icon">{collection.name?.[0] || "?"}</div>
           <div className="nft-placeholder-id">#{nft.id}</div>
         </div>
       </div>
@@ -76,10 +114,12 @@ export default memo(function NftImage({ nft, style, className, large }) {
     <img
       src={src}
       alt={nft.name}
-      loading="lazy"
+      loading={priority ? "eager" : "lazy"}
+      fetchpriority={priority ? "high" : undefined}
+      decoding={priority ? "sync" : "async"}
       onError={handleError}
       className={className || ""}
-      style={{ ...style, imageRendering: "pixelated", aspectRatio: "1" }}
+      style={{ ...style, imageRendering: collection.pixelated ? "pixelated" : "auto", aspectRatio: "1" }}
     />
   );
 });

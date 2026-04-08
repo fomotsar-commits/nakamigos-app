@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Eth } from "./Icons";
+import { formatPrice } from "../lib/formatPrice";
 import { fetchTopHolders, fetchActivity, fetchWalletNfts, shortenAddress } from "../api";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-const SUPPLY = 20000;
+// SUPPLY is now dynamic per collection — passed via stats or fetched from context
 const REFRESH_MS = 30000;
 
 const MEDAL_COLORS = ["#ffd700", "#c0c0c0", "#cd7f32"];
@@ -47,7 +49,7 @@ function LiveBadge() {
         fontSize: 9,
         fontWeight: 700,
         letterSpacing: "0.1em",
-        color: "#4ade80",
+        color: "var(--green)",
         background: "rgba(74, 222, 128, 0.06)",
         border: "1px solid rgba(74, 222, 128, 0.15)",
         borderRadius: 6,
@@ -92,7 +94,7 @@ function SectionHeading({ title, live, children }) {
 }
 
 /* ── Horizontal concentration bar ── */
-function ConcentrationBar({ label, percent, color = "#c8a850" }) {
+function ConcentrationBar({ label, percent, color = "var(--gold)" }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <div
@@ -148,7 +150,8 @@ function ConcentrationBar({ label, percent, color = "#c8a850" }) {
 /* ══════════════════════════════════════════
    MAIN COMPONENT
    ══════════════════════════════════════════ */
-export default function WhaleIntelligence({ onViewProfile } = {}) {
+export default function WhaleIntelligence({ onViewProfile, stats } = {}) {
+  const collection = useActiveCollection();
   /* ── State ── */
   const [holders, setHolders] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -157,6 +160,11 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
   const [holdersLive, setHoldersLive] = useState(false);
   const [activityLive, setActivityLive] = useState(false);
   const [expandedHolder, setExpandedHolder] = useState(null);
+  // Prefer live API supply (stats.supply from getContractMetadata.totalSupply),
+  // fall back to collection config supply, then 20000 as last resort
+  const SUPPLY = stats?.supply || collection.supply || 20000;
+  const [totalOwners, setTotalOwners] = useState(0);
+  const [apiTotalHeld, setApiTotalHeld] = useState(0);
   const [expandedNfts, setExpandedNfts] = useState([]);
   const [loadingNfts, setLoadingNfts] = useState(false);
   const [error, setError] = useState(null);
@@ -166,31 +174,48 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
   /* ── Data fetching ── */
   const loadHolders = useCallback(async () => {
     try {
-      const data = await fetchTopHolders({ limit: 25 });
+      const data = await fetchTopHolders({ contract: collection.contract, limit: 25 });
       if (!mountedRef.current) return;
       setHolders(data.holders || []);
+      setTotalOwners(data.totalOwners || 0);
+      setApiTotalHeld(data.totalHeld || 0);
       setHoldersLive(!data.fallback);
     } catch (err) {
       console.warn("WhaleIntelligence: fetchTopHolders error:", err.message);
-      if (mountedRef.current) setError("Failed to load top holders: " + err.message);
+      if (mountedRef.current) setError("Could not load top holders. Please check your connection and try again.");
     } finally {
       if (mountedRef.current) setLoadingHolders(false);
     }
-  }, []);
+  }, [collection.contract]);
 
   const loadActivity = useCallback(async () => {
     try {
-      const data = await fetchActivity({ limit: 50 });
+      const data = await fetchActivity({ contract: collection.contract, limit: 50 });
       if (!mountedRef.current) return;
       setActivities(data.activities || []);
       setActivityLive(!data.fallback);
     } catch (err) {
       console.warn("WhaleIntelligence: fetchActivity error:", err.message);
-      if (mountedRef.current) setError("Failed to load activity: " + err.message);
+      if (mountedRef.current) setError("Could not load activity feed. Please check your connection and try again.");
     } finally {
       if (mountedRef.current) setLoadingActivity(false);
     }
-  }, []);
+  }, [collection.contract]);
+
+  // Reset state when collection changes to avoid stale data from previous collection
+  useEffect(() => {
+    setHolders([]);
+    setActivities([]);
+    setTotalOwners(0);
+    setApiTotalHeld(0);
+    setLoadingHolders(true);
+    setLoadingActivity(true);
+    setHoldersLive(false);
+    setActivityLive(false);
+    setExpandedHolder(null);
+    setExpandedNfts([]);
+    setError(null);
+  }, [collection.contract]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -217,12 +242,12 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       setExpandedHolder(address);
       setExpandedNfts([]);
       setLoadingNfts(true);
-      const data = await fetchWalletNfts(address);
+      const data = await fetchWalletNfts(address, collection.contract, collection.metadataBase);
       if (!mountedRef.current) return;
       setExpandedNfts(data.tokens || []);
       setLoadingNfts(false);
     },
-    [expandedHolder]
+    [expandedHolder, collection.contract]
   );
 
   /* ── Derived: holder address set (full addresses) for cross-ref ── */
@@ -265,7 +290,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       sells,
       net: buys - sells,
       label: buys >= sells ? "ACCUMULATING" : "DISTRIBUTING",
-      color: buys >= sells ? "#4ade80" : "#f87171",
+      color: buys >= sells ? "var(--green)" : "var(--red)",
     };
   }, [whaleTransactions, holderAddressSet]);
 
@@ -281,7 +306,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
       top25Pct: (top25 / SUPPLY) * 100,
       totalHeld,
     };
-  }, [holders]);
+  }, [holders, SUPPLY]);
 
   /* ── Max count for bar width ── */
   const maxCount = useMemo(
@@ -292,9 +317,15 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
   const isLive = holdersLive || activityLive;
 
   /* ── ENS resolution for top holders (with localStorage cache) ── */
+  const ENS_MAX = 500;
+  function pruneEnsCache(cache) {
+    const entries = Object.entries(cache);
+    if (entries.length <= ENS_MAX) return cache;
+    return Object.fromEntries(entries.slice(-ENS_MAX));
+  }
   const [ensMap, setEnsMap] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem("nakamigos_ens_cache") || "{}");
+      return JSON.parse(localStorage.getItem("ens_cache") || "{}");
     } catch { return {}; }
   });
   const ensMapRef = useRef(ensMap);
@@ -306,7 +337,17 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
 
     async function resolveAll() {
       try {
-        const toResolve = holders.slice(0, 15);
+        // Collect addresses from top holders AND whale transaction participants
+        const addressSet = new Set();
+        for (const h of holders.slice(0, 15)) {
+          if (h.address) addressSet.add(h.address);
+        }
+        // Also resolve addresses appearing in whale transactions
+        for (const tx of whaleTransactions.slice(0, 15)) {
+          if (tx.fromFull) addressSet.add(tx.fromFull);
+          if (tx.toFull) addressSet.add(tx.toFull);
+        }
+        const toResolve = [...addressSet].map(a => ({ address: a }));
         // Only resolve addresses not already cached — read from ref to avoid stale closure
         const uncached = toResolve.filter((h) => {
           const v = ensMapRef.current[h.address?.toLowerCase()];
@@ -350,10 +391,11 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
             }
           }
           if (changed) {
-            ensMapRef.current = updated;
-            setEnsMap(updated);
+            const pruned = pruneEnsCache(updated);
+            ensMapRef.current = pruned;
+            setEnsMap(pruned);
             try {
-              localStorage.setItem("nakamigos_ens_cache", JSON.stringify(updated));
+              localStorage.setItem("ens_cache", JSON.stringify(pruned));
             } catch { /* quota exceeded — non-critical */ }
           }
         }
@@ -363,7 +405,15 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
     }
     resolveAll();
     return () => { mounted = false; };
-  }, [holders]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [holders, whaleTransactions]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── Helper: get display name for an address (ENS or shortened) ── */
+  const getDisplayName = useCallback((fullAddress, shortAddress) => {
+    if (!fullAddress) return shortAddress || "?";
+    const v = ensMap[fullAddress.toLowerCase()];
+    const ensName = typeof v === "string" ? v : v?.name;
+    return ensName || shortAddress || shortenAddress(fullAddress);
+  }, [ensMap]);
 
   /* ══ STYLES ══ */
   const panelStyle = {
@@ -427,19 +477,9 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
 
       {/* ── Error banner ── */}
       {error && (
-        <div
-          style={{
-            background: "rgba(255,100,100,0.06)",
-            border: "1px solid rgba(255,100,100,0.12)",
-            borderRadius: 8,
-            padding: "10px 14px",
-            color: "var(--red)",
-            fontFamily: "var(--mono)",
-            fontSize: 10,
-            marginBottom: 16,
-          }}
-        >
-          {error}
+        <div className="error-banner" style={{ marginBottom: 16 }}>
+          <span>{error}</span>
+          <button onClick={() => { setError(null); loadHolders(); loadActivity(); }}>Retry</button>
         </div>
       )}
 
@@ -466,10 +506,19 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                     color: "var(--text-dim)",
                   }}
                 >
-                  Top 25 / {SUPPLY.toLocaleString()}
+                  Top {holders.length} / {SUPPLY.toLocaleString()}
                 </span>
               )}
             </SectionHeading>
+            {!loadingHolders && holders.length > 0 && (
+              <div style={{
+                fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)",
+                marginBottom: 14, marginTop: -12, letterSpacing: "0.03em",
+              }}>
+                Distribution of top {holders.length} holders (by holding size)
+                {totalOwners > 0 && <> &middot; {totalOwners.toLocaleString()} unique owners</>}
+              </div>
+            )}
 
             {loadingHolders ? (
               <SectionSkeleton rows={10} height={52} />
@@ -539,7 +588,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                         {/* Address */}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <a
-                            href={`https://etherscan.io/address/${h.address}`}
+                            href={/^0x[a-fA-F0-9]{40}$/.test(h.address) ? `https://etherscan.io/address/${h.address}` : "#"}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
@@ -621,7 +670,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                               fontFamily: "var(--mono)",
                               fontSize: 12,
                               fontWeight: 700,
-                              color: isMedal ? medalColor : "#c8a850",
+                              color: isMedal ? medalColor : "var(--gold)",
                               minWidth: 36,
                               textAlign: "right",
                             }}
@@ -701,7 +750,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                                   letterSpacing: "0.06em",
                                 }}
                               >
-                                {expandedNfts.length} NAKAMIGOS HELD
+                                {expandedNfts.length} {collection.name.toUpperCase()} HELD
                               </div>
                               <div
                                 style={{
@@ -766,7 +815,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                                 color: "var(--text-muted)",
                               }}
                             >
-                              No Nakamigos found for this wallet.
+                              No {collection.name} held by this wallet.
                             </div>
                           )}
                         </div>
@@ -781,6 +830,14 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
           {/* ── 4. HOLDER DISTRIBUTION ── */}
           <div style={panelStyle}>
             <SectionHeading title="Holder Concentration" live={false} />
+            {!loadingHolders && holders.length > 0 && (
+              <div style={{
+                fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)",
+                marginBottom: 14, marginTop: -12, letterSpacing: "0.03em",
+              }}>
+                Based on top {holders.length} holders vs. {SUPPLY.toLocaleString()} total supply
+              </div>
+            )}
 
             {loadingHolders ? (
               <SectionSkeleton rows={3} height={40} />
@@ -789,12 +846,12 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                 <ConcentrationBar
                   label="Top 10 Holders"
                   percent={distribution.top10Pct}
-                  color="#c8a850"
+                  color="var(--gold)"
                 />
                 <ConcentrationBar
                   label="Top 25 Holders"
                   percent={distribution.top25Pct}
-                  color="#818cf8"
+                  color="var(--purple)"
                 />
                 <div
                   style={{
@@ -841,14 +898,10 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                 </div>
               </div>
             ) : (
-              <div
-                style={{
-                  fontFamily: "var(--mono)",
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                }}
-              >
-                No holder data available.
+              <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+                <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDCCA"}</div>
+                <div className="empty-state-title" style={{ fontSize: 13 }}>No Holder Data for {collection.name}</div>
+                <div className="empty-state-text" style={{ fontSize: 10 }}>Holder distribution will appear once data is loaded.</div>
               </div>
             )}
           </div>
@@ -935,15 +988,10 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                   }}
                 >
                   {whaleTransactions.length === 0 ? (
-                    <div
-                      style={{
-                        fontFamily: "var(--mono)",
-                        fontSize: 11,
-                        color: "var(--text-muted)",
-                        padding: 16,
-                      }}
-                    >
-                      No whale transactions detected in recent activity.
+                    <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+                      <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDC33"}</div>
+                      <div className="empty-state-title" style={{ fontSize: 13 }}>No Whale Transactions</div>
+                      <div className="empty-state-text" style={{ fontSize: 10 }}>No large holder activity detected in recent {collection.name} trades.</div>
                     </div>
                   ) : (
                     whaleTransactions.slice(0, 15).map((tx, i) => (
@@ -969,7 +1017,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                             padding: "2px 6px",
                             borderRadius: 4,
                             background: "rgba(74, 222, 128, 0.08)",
-                            color: "#4ade80",
+                            color: "var(--green)",
                             border: "1px solid rgba(74, 222, 128, 0.15)",
                           }}
                         >
@@ -996,13 +1044,13 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                             color: "var(--text-muted)",
                           }}
                         >
-                          {tx.from || "?"} {"\u2192"} {tx.to || "?"}
+                          {getDisplayName(tx.fromFull, tx.from)} {"\u2192"} {getDisplayName(tx.toFull, tx.to)}
                         </span>
                         <span
                           style={{
                             fontFamily: "var(--mono)",
                             fontSize: 11,
-                            color: tx.price ? "#c8a850" : "var(--text-muted)",
+                            color: tx.price ? "var(--gold)" : "var(--text-muted)",
                             marginLeft: "auto",
                             whiteSpace: "nowrap",
                           }}
@@ -1010,7 +1058,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                           {tx.price ? (
                             <>
                               <Eth />
-                              {tx.price}
+                              {formatPrice(tx.price)}
                             </>
                           ) : (
                             "\u2014"
@@ -1032,14 +1080,14 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                 </div>
               </div>
             ) : (
-              <div
-                style={{
-                  fontFamily: "var(--mono)",
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                }}
-              >
-                Insufficient data for trend analysis.
+              <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+                <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\u2191\u2193"}</div>
+                <div className="empty-state-title" style={{ fontSize: 13 }}>No Whale Activity for {collection.name}</div>
+                <div className="empty-state-text" style={{ fontSize: 10 }}>
+                  {activities.length === 0
+                    ? `No recent sales found for ${collection.name}.`
+                    : `None of the ${activities.length} recent ${collection.name} sales involved top ${holders.length} holders.`}
+                </div>
               </div>
             )}
           </div>
@@ -1056,7 +1104,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                     fontFamily: "var(--mono)",
                     fontSize: 10,
                     fontWeight: 700,
-                    color: "#fbbf24",
+                    color: "var(--yellow)",
                     background: "rgba(251, 191, 36, 0.1)",
                     border: "1px solid rgba(251, 191, 36, 0.2)",
                     borderRadius: 10,
@@ -1072,16 +1120,10 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
             {loadingActivity || loadingHolders ? (
               <SectionSkeleton rows={4} height={52} />
             ) : whaleTransactions.length === 0 ? (
-              <div
-                style={{
-                  fontFamily: "var(--mono)",
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                  textAlign: "center",
-                  padding: 32,
-                }}
-              >
-                No whale activity detected recently.
+              <div className="empty-state" style={{ padding: "32px 0", minHeight: "auto" }}>
+                <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDC33"}</div>
+                <div className="empty-state-title" style={{ fontSize: 13 }}>No Whale Activity for {collection.name}</div>
+                <div className="empty-state-text" style={{ fontSize: 10 }}>Large {collection.name} holder transactions will appear here as they happen.</div>
               </div>
             ) : (
               <div
@@ -1118,7 +1160,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                             width: 6,
                             height: 6,
                             borderRadius: "50%",
-                            background: "#fbbf24",
+                            background: "var(--yellow)",
                             animation: "pulse 1.5s ease-in-out infinite",
                           }}
                         />
@@ -1164,7 +1206,7 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                             color: "var(--text-dim)",
                           }}
                         >
-                          {tx.from || "?"} {"\u2192"} {tx.to || "?"}
+                          {getDisplayName(tx.fromFull, tx.from)} {"\u2192"} {getDisplayName(tx.toFull, tx.to)}
                         </div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
@@ -1173,13 +1215,13 @@ export default function WhaleIntelligence({ onViewProfile } = {}) {
                             fontFamily: "var(--mono)",
                             fontSize: 13,
                             fontWeight: 700,
-                            color: "#c8a850",
+                            color: "var(--gold)",
                           }}
                         >
                           {tx.price ? (
                             <>
                               <Eth />
-                              {tx.price}
+                              {formatPrice(tx.price)}
                             </>
                           ) : (
                             "\u2014"

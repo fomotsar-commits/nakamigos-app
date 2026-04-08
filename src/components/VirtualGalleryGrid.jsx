@@ -3,15 +3,25 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "framer-motion";
 import NftImage from "./NftImage";
 import { Eth } from "./Icons";
-import { springs } from "../lib/interactions";
+import { formatPrice } from "../lib/formatPrice";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 const MIN_COL_GALLERY = 240;
 const MIN_COL_COMPACT = 180;
 const ROW_HEIGHT_GALLERY = 340;
 const ROW_HEIGHT_COMPACT = 260;
 const GAP = 12;
-const OVERSCAN = 3;
+const OVERSCAN = 5;
 const LOAD_MORE_THRESHOLD = 5; // rows from bottom
+
+// Hoist framer-motion hover/tap configs outside component to avoid
+// re-creating objects every render (defeats React.memo).
+const CARD_HOVER = {
+  scale: 1.02,
+  y: -4,
+  boxShadow: "0 8px 30px rgba(0,0,0,0.4)",
+};
+const CARD_TAP = { scale: 0.98 };
 
 function useColumns(containerRef, viewMode) {
   const [columns, setColumns] = useState(4);
@@ -81,9 +91,10 @@ export default function VirtualGalleryGrid({
   onAddToCart,
 }) {
   const parentRef = useRef(null);
-  const scrollPosRef = useRef(0);
   const prevKeyRef = useRef("");
+  const loadMoreCalledRef = useRef(false);
   const columns = useColumns(parentRef, viewMode);
+  const collection = useActiveCollection();
 
   const isGallery = viewMode === "gallery";
   const rowHeight = isGallery ? ROW_HEIGHT_GALLERY : ROW_HEIGHT_COMPACT;
@@ -115,12 +126,19 @@ export default function VirtualGalleryGrid({
 
   const virtualRows = virtualizer.getVirtualItems();
 
-  // Infinite scroll — trigger onLoadMore near the bottom
+  // Reset load-more guard when new data arrives (rowCount changes)
+  useEffect(() => {
+    loadMoreCalledRef.current = false;
+  }, [rowCount]);
+
+  // Infinite scroll — trigger onLoadMore near the bottom (with guard to prevent repeated calls)
   useEffect(() => {
     if (!hasMore || !onLoadMore || rowCount === 0) return;
+    if (loadMoreCalledRef.current) return;
     const lastRow = virtualRows[virtualRows.length - 1];
     if (!lastRow) return;
     if (lastRow.index >= rowCount - LOAD_MORE_THRESHOLD) {
+      loadMoreCalledRef.current = true;
       onLoadMore();
     }
   }, [virtualRows, rowCount, hasMore, onLoadMore]);
@@ -162,7 +180,6 @@ export default function VirtualGalleryGrid({
       style={{
         height: "calc(100vh - 200px)",
         overflowY: "auto",
-        scrollBehavior: "smooth",
         contain: "strict",
       }}
     >
@@ -204,6 +221,7 @@ export default function VirtualGalleryGrid({
                   onPick={onPick}
                   onToggleFavorite={onToggleFavorite}
                   onAddToCart={onAddToCart}
+                  collectionSupply={collection?.supply}
                 />
               ))}
             </div>
@@ -222,10 +240,14 @@ const VirtualCard = memo(function VirtualCard({
   onPick,
   onToggleFavorite,
   onAddToCart,
+  collectionSupply,
 }) {
   const [hovered, setHovered] = useState(false);
 
   const handleClick = useCallback(() => onPick?.(nft), [onPick, nft]);
+  const handleKeyDown = useCallback((e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick?.(nft); }
+  }, [onPick, nft]);
 
   const handleFav = useCallback(
     (e) => {
@@ -246,16 +268,9 @@ const VirtualCard = memo(function VirtualCard({
   return (
     <motion.div
       className={`nft-card ${isGallery ? "gallery" : "compact"}`}
-      whileHover={{
-        scale: 1.02,
-        y: -4,
-        boxShadow: "0 8px 30px rgba(0,0,0,0.4)",
-        transition: springs.snappy,
-      }}
-      whileTap={{
-        scale: 0.98,
-        transition: springs.snappy,
-      }}
+      data-token-id={nft.id}
+      whileHover={CARD_HOVER}
+      whileTap={CARD_TAP}
       style={{
         cursor: "pointer",
         borderRadius: 12,
@@ -268,6 +283,10 @@ const VirtualCard = memo(function VirtualCard({
         height: "100%",
       }}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
+      role="button"
+      tabIndex={0}
+      aria-label={`${nft.name || `#${nft.id}`}${nft.rank ? `, rank ${nft.rank}` : ""}${nft.price != null ? `, ${nft.price} ETH` : ""}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -287,14 +306,26 @@ const VirtualCard = memo(function VirtualCard({
         />
         <div className="card-overlay" />
 
-        {/* Rank badge */}
-        {nft.rank && <div className="card-rank-badge">#{nft.rank}</div>}
+        {/* Rank badge — show rank relative to collection supply; hide when approximate (partial data) */}
+        {nft.rank && !nft.rankApproximate && (
+          <div
+            className={`card-rank-badge${collectionSupply && nft.rank <= collectionSupply * 0.25 ? " card-rank-top" : ""}`}
+            title={`Rank ${nft.rank}${collectionSupply ? ` of ${collectionSupply.toLocaleString()}` : ""}`}
+          >
+            #{nft.rank}
+            {collectionSupply != null && (
+              <span className="card-rank-supply">/{collectionSupply.toLocaleString()}</span>
+            )}
+          </div>
+        )}
 
         {/* Favorite button */}
         {onToggleFavorite && (
           <button
             className={`card-fav-btn ${isFavorite ? "active" : ""}`}
             onClick={handleFav}
+            aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+            aria-pressed={isFavorite}
             style={{
               position: "absolute",
               top: 8,
@@ -309,7 +340,7 @@ const VirtualCard = memo(function VirtualCard({
               justifyContent: "center",
               cursor: "pointer",
               fontSize: 16,
-              color: isFavorite ? "#ff4d6a" : "rgba(255,255,255,0.7)",
+              color: isFavorite ? "var(--red)" : "rgba(255,255,255,0.7)",
               zIndex: 2,
             }}
           >
@@ -321,6 +352,7 @@ const VirtualCard = memo(function VirtualCard({
         {onAddToCart && !inCart && hovered && (
           <button
             onClick={handleAddToCart}
+            aria-label="Add to cart"
             style={{
               position: "absolute",
               bottom: 8,
@@ -427,21 +459,21 @@ const VirtualCard = memo(function VirtualCard({
             </div>
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
-            {nft.price ? (
+            {nft.price != null ? (
               <>
                 <div
                   className="card-price"
                   style={{ fontSize: isGallery ? 14 : 12 }}
                 >
                   <Eth />
-                  {nft.price}
+                  {formatPrice(nft.price)}
                 </div>
-                {nft.lastSale && (
+                {nft.lastSale != null && (
                   <div
                     className="card-last"
                     style={{ fontSize: 10, opacity: 0.5 }}
                   >
-                    Last: {nft.lastSale}
+                    Last: {formatPrice(nft.lastSale)}
                   </div>
                 )}
               </>

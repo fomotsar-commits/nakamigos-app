@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, memo } from "react";
 
 /* ── Rarity color helper (matches TraitExplorer) ── */
 function rarityColor(pct) {
@@ -344,19 +344,19 @@ export function FilterPills({ activeFilters, onFilterChange, listedOnly, onToggl
       {listedOnly && (
         <span style={S.pill}>
           Listed Only
-          <span style={S.pillX} onClick={onToggleListedOnly}>&times;</span>
+          <span style={S.pillX} onClick={onToggleListedOnly} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleListedOnly(); } }} role="button" tabIndex={0} aria-label="Remove listed only filter">&times;</span>
         </span>
       )}
       {hasPrice && (
         <span style={S.pill}>
           Price: {priceRange.min || "0"} - {priceRange.max || "\u221E"} ETH
-          <span style={S.pillX} onClick={onClearPrice}>&times;</span>
+          <span style={S.pillX} onClick={onClearPrice} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClearPrice(); } }} role="button" tabIndex={0} aria-label="Remove price filter">&times;</span>
         </span>
       )}
       {entries.map(({ key, val }) => (
         <span key={`${key}:${val}`} style={S.pill}>
           {key}: {val}
-          <span style={S.pillX} onClick={() => removePill(key, val)}>&times;</span>
+          <span style={S.pillX} onClick={() => removePill(key, val)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); removePill(key, val); } }} role="button" tabIndex={0} aria-label={`Remove ${key}: ${val} filter`}>&times;</span>
         </span>
       ))}
     </div>
@@ -380,7 +380,7 @@ export function MobileFilterButton({ activeCount, onClick }) {
 }
 
 /* ── Main Sidebar ── */
-export default function FilterSidebar({
+export default memo(function FilterSidebar({
   traitFilters,
   activeFilters,
   onFilterChange,
@@ -397,6 +397,13 @@ export default function FilterSidebar({
   const [traitSearch, setTraitSearch] = useState({});
   const [hoveredRow, setHoveredRow] = useState(null);
   const [isMobile, setIsMobile] = useState(false);
+
+  // Reset accordion/search state when trait filters change (i.e., new collection loaded)
+  useEffect(() => {
+    setExpanded(new Set());
+    setTraitSearch({});
+    setHoveredRow(null);
+  }, [traitFilters]);
 
   // Check mobile on mount + resize
   useEffect(() => {
@@ -522,7 +529,7 @@ export default function FilterSidebar({
         const searchVal = traitSearch[attr.key] || "";
 
         const filteredValues = searchVal
-          ? attr.values.filter((v) => v.value.toLowerCase().includes(searchVal.toLowerCase()))
+          ? attr.values.filter((v) => String(v.value).toLowerCase().includes(searchVal.toLowerCase()))
           : attr.values;
 
         return (
@@ -606,4 +613,4 @@ export default function FilterSidebar({
   }
 
   return content;
-}
+})

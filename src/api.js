@@ -1,22 +1,42 @@
-import { CONTRACT, METADATA_BASE, FALLBACK_NFTS, FALLBACK_STATS, FALLBACK_ACTIVITY, FALLBACK_WHALES } from "./constants";
-
-const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
-const ALCHEMY_NFT = `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`;
-
-const OPENSEA_KEY = import.meta.env.VITE_OPENSEA_API_KEY || "";
+import { CONTRACT, COLLECTION_SLUG, COLLECTIONS, METADATA_BASE, FALLBACK_NFTS, FALLBACK_STATS, FALLBACK_ACTIVITY, FALLBACK_WHALES } from "./constants";
+import { alchemyGet as proxyAlchemyGet, alchemyPost as proxyAlchemyPost, openseaGet, openseaPost, ApiError } from "./lib/proxy";
 
 // ═══ RETRY WITH EXPONENTIAL BACKOFF ═══
-async function withRetry(fn, { maxRetries = 3, baseDelay = 1000 } = {}) {
+// Retries on: 429 (rate limit), 5xx (server errors), network failures (fetch throws TypeError).
+// Does NOT retry: 400, 401, 403, 404 — these are permanent client errors.
+// Honors Retry-After header from 429 responses when available.
+async function withRetry(fn, { maxRetries = 3, baseDelay = 1000, maxDelay = 30000 } = {}) {
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await fn();
     } catch (err) {
       lastError = err;
-      if (attempt < maxRetries) {
-        const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 500;
-        await new Promise(r => setTimeout(r, delay));
+
+      // Don't retry if we've used all attempts
+      if (attempt >= maxRetries) break;
+
+      // Determine if this error is worth retrying
+      // ApiError.isRetryable covers: status 0 (network/CORS), 429, 5xx
+      // Raw TypeError covers: fetch() failure before proxy wrapping (edge case)
+      const isApiError = err instanceof ApiError;
+      const isNetworkError = err instanceof TypeError;
+      const isRetryable = isNetworkError || (isApiError && err.isRetryable);
+
+      if (!isRetryable) {
+        // 400, 401, 403, 404, etc. — retrying won't help
+        break;
       }
+
+      // Use Retry-After header for 429s when available, otherwise exponential backoff
+      let delay;
+      if (isApiError && err.retryAfter) {
+        delay = Math.min(err.retryAfter * 1000, maxDelay);
+      } else {
+        delay = Math.min(baseDelay * Math.pow(2, attempt) + Math.random() * 500, maxDelay);
+      }
+
+      await new Promise(r => setTimeout(r, delay));
     }
   }
   throw lastError;
@@ -24,29 +44,38 @@ async function withRetry(fn, { maxRetries = 3, baseDelay = 1000 } = {}) {
 
 async function alchemyGet(endpoint, params = {}) {
   return withRetry(async () => {
-    const url = new URL(`${ALCHEMY_NFT}/${endpoint}`);
-    Object.entries(params).forEach(([k, v]) => {
-      if (v != null && v !== "") url.searchParams.set(k, String(v));
-    });
-    const res = await fetch(url.toString());
-    if (!res.ok) throw new Error(`Alchemy ${res.status}: ${res.statusText}`);
-    return res.json();
+    return proxyAlchemyGet(endpoint, params);
+  }, { maxRetries: 2 });
+}
+
+async function alchemyPost(endpoint, body) {
+  return withRetry(async () => {
+    return proxyAlchemyPost(endpoint, body);
   }, { maxRetries: 2 });
 }
 
 // Normalize an Alchemy NFT object
-function normalizeToken(nft) {
+function normalizeToken(nft, metadataBase = METADATA_BASE) {
   const attrs = nft.raw?.metadata?.attributes || [];
+  // Only build a fallback IPFS image URL when metadataBase is set (Nakamigos only)
+  const fallbackImage = metadataBase ? `${metadataBase}/${nft.tokenId}.png` : null;
+  // Also check raw metadata image (some collections store image URL only there)
+  const rawMetaImage = nft.raw?.metadata?.image || null;
+  const resolvedImage = nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || nft.image?.thumbnailUrl || rawMetaImage || fallbackImage;
   return {
     id: nft.tokenId,
-    name: nft.name || `Nakamigos #${nft.tokenId}`,
-    image: nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || `${METADATA_BASE}/${nft.tokenId}.png`,
-    imageLarge: nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || `${METADATA_BASE}/${nft.tokenId}.png`,
-    attributes: attrs.filter(a => a.trait_type != null && a.value != null).map(a => ({
-      key: a.trait_type,
-      value: a.value,
-    })),
+    name: nft.name || nft.raw?.metadata?.name || `#${nft.tokenId}`,
+    image: resolvedImage,
+    imageLarge: nft.image?.cachedUrl || nft.image?.pngUrl || nft.image?.originalUrl || rawMetaImage || fallbackImage,
+    attributes: attrs
+      .filter(a => a.trait_type != null && a.trait_type !== "" && a.value != null && a.value !== ""
+        && String(a.trait_type) !== "undefined" && String(a.value) !== "undefined")
+      .map(a => ({
+        key: String(a.trait_type),
+        value: String(a.value),
+      })),
     owner: Array.isArray(nft.owners) ? nft.owners[0] : null,
+    contract: nft.contract?.address || null,
     price: null,
     lastSale: null,
     rank: null,
@@ -54,128 +83,338 @@ function normalizeToken(nft) {
 }
 
 // ═══ TOKENS ═══
-export async function fetchTokens({ pageKey, limit = 40 } = {}) {
+export async function fetchTokens({ contract = CONTRACT, metadataBase = METADATA_BASE, pageKey, limit = 40 } = {}) {
   try {
     const params = {
-      contractAddress: CONTRACT,
+      contractAddress: contract,
       withMetadata: "true",
       limit: String(limit),
     };
     if (pageKey) params.startToken = pageKey;
     const data = await alchemyGet("getNFTsForContract", params);
     return {
-      tokens: (data.nfts || []).map(normalizeToken),
+      tokens: (data.nfts || []).map(nft => normalizeToken(nft, metadataBase)),
       continuation: data.pageKey || null,
     };
   } catch (err) {
     console.warn("Alchemy API unavailable, using fallback:", err.message);
-    return { tokens: FALLBACK_NFTS, continuation: null, fallback: true };
+    const isNakamigos = contract.toLowerCase() === CONTRACT.toLowerCase();
+    return { tokens: isNakamigos ? FALLBACK_NFTS : [], continuation: null, fallback: true };
   }
 }
 
 // ═══ COLLECTION STATS (Alchemy primary, OpenSea secondary) ═══
-export async function fetchCollectionStats() {
+// Look up the known supply from COLLECTIONS config so we always have a reliable fallback
+function configSupplyFor(contract) {
+  const entry = Object.values(COLLECTIONS).find(
+    c => c.contract.toLowerCase() === contract.toLowerCase()
+  );
+  return entry?.supply ?? null;
+}
+
+export async function fetchCollectionStats({ contract = CONTRACT, slug = COLLECTION_SLUG, openseaSlug } = {}) {
+  // Use openseaSlug for OpenSea API calls; fall back to slug
+  const osSlug = openseaSlug || slug;
+  const knownSupply = configSupplyFor(contract);
+
   try {
     // Alchemy — works with demo key, no extra auth needed
-    const [floorData, metaData, ownersData] = await Promise.all([
-      alchemyGet("getFloorPrice", { contractAddress: CONTRACT }),
-      alchemyGet("getContractMetadata", { contractAddress: CONTRACT }),
-      alchemyGet("getOwnersForContract", { contractAddress: CONTRACT, withTokenBalances: "false" }),
+    // Fetch floor price, owner count, AND on-chain totalSupply for accurate live data
+    const [floorData, ownersData, metaData] = await Promise.all([
+      alchemyGet("getFloorPrice", { contractAddress: contract }),
+      alchemyGet("getOwnersForContract", { contractAddress: contract, withTokenBalances: "false" }),
+      alchemyGet("getContractMetadata", { contractAddress: contract }).catch(() => null),
     ]);
-    const contract = metaData.contract || metaData;
+
+    const floor = floorData.openSea?.floorPrice ?? null;
+    const owners = ownersData.owners?.length ?? null;
+    // On-chain totalSupply is the most accurate (reflects burns)
+    // Alchemy NFT v3 returns totalSupply at root level, not under contractMetadata
+    const rawSupply = metaData?.totalSupply ?? metaData?.contractMetadata?.totalSupply;
+    const onChainSupply = rawSupply ? parseInt(rawSupply, 10) : null;
+    const supply = (onChainSupply && isFinite(onChainSupply)) ? onChainSupply : knownSupply;
+
+    // Try to get volume from OpenSea (non-blocking — volume is a nice-to-have)
+    let volume = null;
+    try {
+      const osData = await openseaGet(`collections/${osSlug}/stats`);
+      const total = osData.total || {};
+      volume = total.volume ? Math.round(total.volume) : null;
+    } catch {
+      // Volume unavailable — not critical
+    }
+
     return {
-      floor: floorData.openSea?.floorPrice ?? null,
-      volume: null,
-      owners: ownersData.owners?.length ?? null,
-      supply: parseInt(contract.totalSupply, 10) || 20000,
+      floor,
+      volume,
+      owners,
+      supply,
     };
   } catch (err) {
     console.warn("Alchemy stats unavailable, trying OpenSea:", err.message);
-    // Fallback to OpenSea public API
+    // Fallback to OpenSea via proxy
     try {
-      const osRes = await fetch("https://api.opensea.io/api/v2/collections/nakamigos/stats", {
-        headers: { Accept: "application/json" },
-      });
-      if (!osRes.ok) throw new Error(`OpenSea ${osRes.status}`);
-      const osData = await osRes.json();
+      const osData = await openseaGet(`collections/${osSlug}/stats`);
       const total = osData.total || {};
       return {
         floor: total.floor_price ?? null,
         volume: total.volume ? Math.round(total.volume) : null,
         owners: total.num_owners ?? null,
-        supply: 20000,
+        supply: total.count ? parseInt(total.count, 10) : knownSupply,
       };
     } catch {
-      return { ...FALLBACK_STATS, fallback: true };
+      if (contract.toLowerCase() === CONTRACT.toLowerCase()) return { ...FALLBACK_STATS, fallback: true };
+      return { floor: null, volume: null, owners: null, supply: knownSupply, fallback: true };
     }
   }
 }
 
-// Estimate timestamp from block number (post-merge: ~12.06s/block)
+// Estimate timestamp from block number and vice versa
+// Post-merge: exactly 12s/slot. Pre-merge: ~13.5s avg PoW block time.
 const MERGE_BLOCK = 15537393;
 const MERGE_TIME = 1663224162000; // Sep 15, 2022 06:42:42 UTC in ms
+const POST_MERGE_MS_PER_BLOCK = 12000; // 12 seconds
+const PRE_MERGE_MS_PER_BLOCK = 13500;  // ~13.5 seconds average
+
 function blockToTimestamp(blockNumber) {
   if (!blockNumber) return Date.now();
-  return MERGE_TIME + (blockNumber - MERGE_BLOCK) * 12060;
+  if (blockNumber >= MERGE_BLOCK) {
+    return MERGE_TIME + (blockNumber - MERGE_BLOCK) * POST_MERGE_MS_PER_BLOCK;
+  }
+  return MERGE_TIME + (blockNumber - MERGE_BLOCK) * PRE_MERGE_MS_PER_BLOCK;
 }
 
-// ═══ ACTIVITY (recent sales via Alchemy getNFTSales) ═══
-export async function fetchActivity({ limit = 50, daysBack = 30, pageKey } = {}) {
+function timestampToBlock(timestampMs) {
+  // Convert a millisecond timestamp to an estimated block number
+  const elapsed = timestampMs - MERGE_TIME;
+  if (elapsed >= 0) {
+    return MERGE_BLOCK + Math.floor(elapsed / POST_MERGE_MS_PER_BLOCK);
+  }
+  return MERGE_BLOCK + Math.floor(elapsed / PRE_MERGE_MS_PER_BLOCK);
+}
+
+// ═══ CURRENT BLOCK NUMBER (live from chain, cached 60s) ═══
+let _cachedBlock = null;
+let _cachedBlockTime = 0;
+const BLOCK_CACHE_MS = 60000; // 60 seconds
+
+const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
+const RPC_URL = `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`;
+
+async function getCurrentBlock() {
+  const now = Date.now();
+  if (_cachedBlock && (now - _cachedBlockTime) < BLOCK_CACHE_MS) {
+    return _cachedBlock;
+  }
   try {
-    // Calculate a recent fromBlock to avoid fetching ancient transactions
-    const fromBlock = MERGE_BLOCK + Math.floor((Date.now() - daysBack * 86400000 - MERGE_TIME) / 12060);
-
-    const params = {
-      contractAddress: CONTRACT,
-      order: "desc",
-      limit: String(limit),
-      fromBlock: String(Math.max(fromBlock, MERGE_BLOCK)),
-    };
-    if (pageKey) params.pageKey = pageKey;
-
-    const data = await alchemyGet("getNFTSales", params);
-
-    const sales = data.nftSales || [];
-    if (sales.length === 0) throw new Error("No sales data");
-
-    return {
-      activities: sales.map(sale => {
-        const tokenId = sale.tokenId;
-        // Use BigInt to avoid precision loss on large wei values
-        const sellerAmt = BigInt(sale.sellerFee?.amount || "0");
-        const protocolAmt = BigInt(sale.protocolFee?.amount || "0");
-        const royaltyAmt = BigInt(sale.royaltyFee?.amount || "0");
-        const totalWei = sellerAmt + protocolAmt + royaltyAmt;
-        const priceEth = totalWei > 0n ? Number(totalWei * 10000n / BigInt(1e18)) / 10000 : null;
-        return {
-          type: "sale",
-          token: {
-            id: tokenId,
-            name: tokenId ? `#${tokenId}` : "\u2014",
-          },
-          price: priceEth,
-          from: sale.sellerAddress ? `${sale.sellerAddress.slice(0, 6)}...${sale.sellerAddress.slice(-4)}` : null,
-          to: sale.buyerAddress ? `${sale.buyerAddress.slice(0, 6)}...${sale.buyerAddress.slice(-4)}` : null,
-          fromFull: sale.sellerAddress || null,
-          toFull: sale.buyerAddress || null,
-          time: blockToTimestamp(sale.blockNumber),
-          marketplace: sale.marketplace || null,
-          hash: sale.transactionHash,
-        };
-      }),
-      pageKey: data.pageKey || null,
-    };
+    const response = await fetch(RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "eth_blockNumber", params: [], id: 1 }),
+    });
+    const data = await response.json();
+    const blockNum = data.result ? parseInt(data.result, 16) : null;
+    if (blockNum && blockNum > 0) {
+      _cachedBlock = blockNum;
+      _cachedBlockTime = now;
+      return _cachedBlock;
+    }
   } catch (err) {
-    console.warn("Activity API unavailable, using fallback:", err.message);
-    return { activities: FALLBACK_ACTIVITY, fallback: true, pageKey: null };
+    console.warn("getCurrentBlock failed:", err.message);
+  }
+  // Fallback: if we have a stale cached value, use it
+  if (_cachedBlock) return _cachedBlock;
+  // Last resort: estimate from timestamp (same old formula, but only as emergency fallback)
+  return MERGE_BLOCK + Math.floor((now - MERGE_TIME) / POST_MERGE_MS_PER_BLOCK);
+}
+
+// ═══ ACTIVITY (OpenSea events primary, Alchemy getNFTSales fallback) ═══
+// Look up the configured slug for a contract (for OpenSea events API)
+function slugFor(contract) {
+  const entry = Object.values(COLLECTIONS).find(
+    c => c.contract.toLowerCase() === contract.toLowerCase()
+  );
+  return entry?.openseaSlug ?? entry?.slug ?? null;
+}
+
+// Look up the configured mintBlock for a contract (used as fromBlock lower bound)
+function mintBlockFor(contract) {
+  const entry = Object.values(COLLECTIONS).find(
+    c => c.contract.toLowerCase() === contract.toLowerCase()
+  );
+  return entry?.mintBlock ?? null;
+}
+
+// Helper: parse OpenSea event objects into normalized activity objects
+function parseOpenSeaEvents(events) {
+  return events.map(event => {
+    const tokenId = event.nft?.identifier || null;
+    const paymentWei = event.payment?.quantity || "0";
+    const decimals = event.payment?.decimals ?? 18;
+    const priceEth = paymentWei !== "0"
+      ? Number(BigInt(paymentWei) * 10000n / 10n ** BigInt(decimals)) / 10000
+      : null;
+    const seller = event.seller || null;
+    const buyer = event.buyer || null;
+    // event_timestamp: OpenSea v2 returns Unix seconds (int) or occasionally ISO string
+    // closing_date: always an ISO string — parse with Date constructor
+    let timeMs = Date.now();
+    if (event.event_timestamp) {
+      const ts = Number(event.event_timestamp);
+      timeMs = Number.isFinite(ts) ? ts * 1000 : Date.parse(event.event_timestamp) || Date.now();
+    } else if (event.closing_date) {
+      const parsed = typeof event.closing_date === "string"
+        ? Date.parse(event.closing_date)
+        : event.closing_date * 1000;
+      if (Number.isFinite(parsed) && parsed > 0) timeMs = parsed;
+    }
+    return {
+      type: "sale",
+      token: {
+        id: tokenId,
+        name: tokenId ? `#${tokenId}` : "\u2014",
+      },
+      price: priceEth,
+      from: seller ? `${seller.slice(0, 6)}...${seller.slice(-4)}` : null,
+      to: buyer ? `${buyer.slice(0, 6)}...${buyer.slice(-4)}` : null,
+      fromFull: seller,
+      toFull: buyer,
+      time: timeMs,
+      marketplace: "opensea",
+      hash: event.transaction || null,
+    };
+  }).filter(a => a.token.id != null);
+}
+
+// Primary source: OpenSea events API (live, up-to-date sale data)
+async function fetchOpenSeaActivity({ contract = CONTRACT, limit = 50, daysBack = 30, pageKey } = {}) {
+  const slug = slugFor(contract) || COLLECTION_SLUG;
+  const isAllTime = daysBack >= 365;
+
+  const params = { event_type: "sale", limit };
+  if (!isAllTime) {
+    const afterTs = Math.floor(Date.now() / 1000) - (daysBack * 86400);
+    params.after = afterTs;
+  }
+  if (pageKey) params.next = pageKey;
+
+  const data = await openseaGet(`events/collection/${slug}`, params);
+  const events = data.asset_events || [];
+
+  return {
+    activities: parseOpenSeaEvents(events),
+    pageKey: data.next || null,
+    empty: events.length === 0,
+  };
+}
+
+// Helper: parse sales array from Alchemy response into normalized activity objects
+function parseSales(sales) {
+  return sales.map(sale => {
+    const tokenId = sale.tokenId;
+    // Use BigInt to avoid precision loss on large wei values
+    const sellerAmt = BigInt(sale.sellerFee?.amount || "0");
+    const protocolAmt = BigInt(sale.protocolFee?.amount || "0");
+    const royaltyAmt = BigInt(sale.royaltyFee?.amount || "0");
+    const totalWei = sellerAmt + protocolAmt + royaltyAmt;
+    const priceEth = totalWei > 0n ? Number(totalWei * 10000n / BigInt(1e18)) / 10000 : null;
+    return {
+      type: "sale",
+      token: {
+        id: tokenId,
+        name: tokenId ? `#${tokenId}` : "\u2014",
+      },
+      price: priceEth,
+      from: sale.sellerAddress ? `${sale.sellerAddress.slice(0, 6)}...${sale.sellerAddress.slice(-4)}` : null,
+      to: sale.buyerAddress ? `${sale.buyerAddress.slice(0, 6)}...${sale.buyerAddress.slice(-4)}` : null,
+      fromFull: sale.sellerAddress || null,
+      toFull: sale.buyerAddress || null,
+      time: blockToTimestamp(sale.blockNumber),
+      marketplace: sale.marketplace || null,
+      hash: sale.transactionHash,
+    };
+  });
+}
+
+// Fallback source: Alchemy getNFTSales (may be stale for some collections)
+async function fetchAlchemyActivity({ contract = CONTRACT, limit = 50, daysBack = 30, pageKey } = {}) {
+  const isAllTime = daysBack >= 365;
+  const collectionMintBlock = mintBlockFor(contract);
+
+  const params = {
+    contractAddress: contract,
+    order: "desc",
+    limit: String(limit),
+  };
+
+  if (!isAllTime) {
+    const currentBlock = await getCurrentBlock();
+    const blocksBack = Math.floor(daysBack * 86400 / 12);
+    const calculatedBlock = currentBlock - blocksBack;
+    const floor = collectionMintBlock ?? MERGE_BLOCK;
+    const fromBlock = Math.max(calculatedBlock, floor);
+    params.fromBlock = String(fromBlock);
+  }
+
+  if (pageKey) params.pageKey = pageKey;
+
+  let data;
+  try {
+    data = await alchemyGet("getNFTSales", params);
+  } catch (err) {
+    if (params.fromBlock) {
+      console.warn("getNFTSales failed with fromBlock, retrying without:", err.message);
+      delete params.fromBlock;
+      data = await alchemyGet("getNFTSales", params);
+    } else {
+      throw err;
+    }
+  }
+
+  const sales = data.nftSales || [];
+  return {
+    activities: parseSales(sales),
+    pageKey: data.pageKey || null,
+    empty: sales.length === 0,
+  };
+}
+
+export async function fetchActivity({ contract = CONTRACT, limit = 50, daysBack = 30, pageKey } = {}) {
+  // Primary: OpenSea events API (live, up-to-date sale data with time filtering)
+  try {
+    const result = await fetchOpenSeaActivity({ contract, limit, daysBack, pageKey });
+    // Return even if empty — an empty result for a narrow time window is valid data
+    return result;
+  } catch (err) {
+    console.warn("OpenSea activity unavailable, falling back to Alchemy:", err.message);
+  }
+
+  // Fallback: Alchemy getNFTSales (block-based filtering)
+  try {
+    const result = await fetchAlchemyActivity({ contract, limit, daysBack, pageKey });
+    if (result.activities.length > 0) return result;
+
+    // If Alchemy returned nothing for a bounded window, widen to all-time
+    if (!pageKey && daysBack < 365) {
+      const allTimeResult = await fetchAlchemyActivity({ contract, limit, daysBack: 3650 });
+      if (allTimeResult.activities.length > 0) return allTimeResult;
+    }
+
+    return result;
+  } catch (err) {
+    console.warn("Activity APIs unavailable, using fallback:", err.message);
+    if (contract.toLowerCase() === CONTRACT.toLowerCase()) {
+      return { activities: FALLBACK_ACTIVITY, fallback: true, pageKey: null };
+    }
+    return { activities: [], fallback: true, pageKey: null };
   }
 }
 
 // ═══ TOKEN SALES HISTORY (per-NFT price chart) ═══
-export async function fetchTokenSalesHistory(tokenId) {
+export async function fetchTokenSalesHistory(tokenId, contract = CONTRACT) {
   try {
     const data = await alchemyGet("getNFTSales", {
-      contractAddress: CONTRACT,
+      contractAddress: contract,
       tokenId: String(tokenId),
       order: "asc",
       limit: "50",
@@ -203,86 +442,75 @@ export async function fetchTokenSalesHistory(tokenId) {
 }
 
 // ═══ TOP HOLDERS ═══
-export async function fetchTopHolders({ limit = 10 } = {}) {
+export async function fetchTopHolders({ contract = CONTRACT, limit = 10 } = {}) {
   try {
     const data = await alchemyGet("getOwnersForContract", {
-      contractAddress: CONTRACT,
+      contractAddress: contract,
       withTokenBalances: "true",
     });
-    const owners = (data.owners || [])
+    const allOwners = (data.owners || [])
       .map(o => ({
         address: o.ownerAddress,
         count: o.tokenBalances?.length || 0,
       }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, limit);
+      .sort((a, b) => b.count - a.count);
 
-    return { holders: owners };
+    const totalHeld = allOwners.reduce((s, o) => s + o.count, 0);
+
+    return {
+      holders: allOwners.slice(0, limit),
+      totalOwners: allOwners.length,
+      totalHeld,
+      fallback: false,
+    };
   } catch (err) {
     console.warn("Holders API unavailable:", err.message);
+    if (contract.toLowerCase() !== CONTRACT.toLowerCase()) return { holders: [], totalOwners: 0, totalHeld: 0, fallback: true };
     return {
       holders: FALLBACK_WHALES.map(w => ({
         address: w.addr,
         ens: w.ens,
         count: w.held,
       })),
+      totalOwners: 0,
+      totalHeld: 0,
       fallback: true,
     };
   }
 }
 
 // ═══ WALLET NFTs ═══
-export async function fetchWalletNfts(walletAddress) {
+export async function fetchWalletNfts(walletAddress, contract = CONTRACT, metadataBase = METADATA_BASE) {
   try {
     const data = await alchemyGet("getNFTsForOwner", {
       owner: walletAddress,
-      "contractAddresses[]": CONTRACT,
+      "contractAddresses[]": contract,
       withMetadata: "true",
       pageSize: "100",
     });
     return {
-      tokens: (data.ownedNfts || []).map(normalizeToken),
+      tokens: (data.ownedNfts || []).map(nft => normalizeToken(nft, metadataBase)),
       totalCount: data.totalCount || 0,
     };
   } catch (err) {
     console.warn("Wallet NFTs unavailable:", err.message);
-    return { tokens: [], totalCount: 0, error: err.message };
+    return { tokens: [], totalCount: 0, error: "Could not load wallet NFTs. Please check your connection and try again." };
   }
 }
 
-// ═══ ACTIVE LISTINGS (OpenSea primary, Alchemy floor fallback) ═══
+// ═══ ACTIVE LISTINGS (OpenSea via proxy) ═══
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
-    clearTimeout(timer);
-    return res;
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
-  }
-}
-
-async function fetchOpenSeaListings() {
-  if (!OPENSEA_KEY) throw new Error("No OpenSea API key configured");
-
+async function fetchOpenSeaListings(slug = COLLECTION_SLUG) {
   const MAX_PAGES = 5;
   const PER_PAGE = 200;
   const allRawListings = [];
   let cursor = null;
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    let url = `https://api.opensea.io/api/v2/listings/collection/nakamigos/best?limit=${PER_PAGE}`;
-    if (cursor) url += `&next=${cursor}`;
+    const params = { limit: PER_PAGE };
+    if (cursor) params.next = cursor;
 
-    const res = await fetchWithTimeout(
-      url,
-      { headers: { Accept: "application/json", "x-api-key": OPENSEA_KEY } },
-    );
-    if (!res.ok) throw new Error(`OpenSea ${res.status}`);
-    const data = await res.json();
+    const data = await openseaGet(`listings/collection/${slug}/best`, params);
 
     const pageListings = data.listings || [];
     allRawListings.push(...pageListings);
@@ -292,7 +520,7 @@ async function fetchOpenSeaListings() {
     cursor = data.next;
   }
 
-  if (allRawListings.length === 0) throw new Error("No OpenSea listings");
+  if (allRawListings.length === 0) return { listings: [], source: "opensea" };
 
   const allListings = allRawListings.map(listing => {
     const offer = listing.protocol_data?.parameters?.offer?.[0];
@@ -331,29 +559,32 @@ async function fetchOpenSeaListings() {
   };
 }
 
-export async function fetchListings() {
+export async function fetchListings(slug = COLLECTION_SLUG, { openseaSlug } = {}) {
+  // Use openseaSlug for OpenSea API calls; fall back to slug
+  const osSlug = openseaSlug || slug;
   // OpenSea is the primary listing source (Reservoir shut down Oct 2025)
   try {
-    const result = await fetchOpenSeaListings();
-    if (result.listings.length > 0) return result;
+    const result = await fetchOpenSeaListings(osSlug);
+    // Return whatever OpenSea gave us — even if empty (0 active listings is valid, not an error)
+    return result;
   } catch (err) {
     console.warn("OpenSea listings unavailable:", err.message);
   }
 
-  return { listings: [], source: null, error: "No listing APIs available" };
+  return { listings: [], source: null, error: "Listing data temporarily unavailable" };
 }
 
 // ═══ RARITY SCORING ═══
-// Pre-computed rarity data (generated by scripts/compute-rarity.mjs)
+// Pre-computed rarity data (generated by scripts/compute-rarity.mjs) — Nakamigos only
 import precomputedRarity from "./data/rarity.json";
 
 const _precomputed = precomputedRarity?.totalTokens > 0 ? precomputedRarity.rarity : null;
 
-export function computeRarity(tokens) {
+export function computeRarity(tokens, contract, supply) {
   if (!tokens.length) return tokens;
 
-  // Use pre-computed rarity ranks when available (covers the full 20K collection)
-  if (_precomputed) {
+  // Use pre-computed rarity ranks only for Nakamigos (the JSON is Nakamigos-specific)
+  if (_precomputed && (!contract || contract.toLowerCase() === CONTRACT.toLowerCase())) {
     return tokens.map(token => {
       const entry = _precomputed[token.id];
       return {
@@ -364,9 +595,11 @@ export function computeRarity(tokens) {
     });
   }
 
-  // Fallback: compute from currently loaded tokens (less accurate with partial data)
+  // Runtime rarity: compute from currently loaded tokens.
+  // Use actual collection supply as denominator when available so rarity %
+  // stays accurate even when only a partial set of tokens has been loaded.
   const traitCounts = {};
-  const total = tokens.length;
+  const total = supply && supply > tokens.length ? supply : tokens.length;
 
   for (const token of tokens) {
     for (const attr of token.attributes || []) {
@@ -375,37 +608,60 @@ export function computeRarity(tokens) {
     }
   }
 
+  // If no traits at all (e.g. on-chain generative art), return without rarity
+  if (Object.keys(traitCounts).length === 0) {
+    return tokens.map(t => ({ ...t, rank: null, rarityScore: 0 }));
+  }
+
   const scored = tokens.map(token => {
     let score = 0;
     for (const attr of token.attributes || []) {
       const key = `${attr.key}::${attr.value}`;
       const freq = traitCounts[key] / total;
-      score += 1 / freq;
+      score += freq > 0 ? 1 / freq : 0;
     }
     return { ...token, rarityScore: score };
   });
 
   scored.sort((a, b) => b.rarityScore - a.rarityScore);
-  return scored.map((t, i) => ({ ...t, rank: i + 1 }));
+
+  // When only a fraction of the collection is loaded, ranks are unreliable.
+  // Mark them as approximate so UI can show a warning or hide them.
+  const isPartial = supply && tokens.length < supply * 0.8;
+
+  return scored.map((t, i) => ({ ...t, rank: i + 1, rankApproximate: !!isPartial }));
 }
 
-export const hasPrecomputedRarity = !!_precomputed;
+export function hasPrecomputedRarity(contract) {
+  if (!_precomputed) return false;
+  return !contract || contract.toLowerCase() === CONTRACT.toLowerCase();
+}
 
 // ═══ FETCH SPECIFIC TOKENS BY ID (for listings images) ═══
-export async function fetchTokensByIds(tokenIds) {
+// Alchemy batch endpoint limited to 100 tokens per request.
+const BATCH_CHUNK_SIZE = 100;
+
+export async function fetchTokensByIds(tokenIds, contract = CONTRACT, metadataBase = METADATA_BASE) {
   if (!tokenIds || tokenIds.length === 0) return [];
   try {
-    const res = await fetch(`${ALCHEMY_NFT}/getNFTMetadataBatch`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tokens: tokenIds.map(id => ({ contractAddress: CONTRACT, tokenId: String(id) })),
-      }),
-    });
-    if (!res.ok) throw new Error(`Alchemy batch ${res.status}`);
-    const data = await res.json();
-    const nfts = Array.isArray(data.nfts) ? data.nfts : Array.isArray(data) ? data : [];
-    return nfts.map(normalizeToken);
+    const allNfts = [];
+
+    // Chunk into batches of 100 (Alchemy limit)
+    for (let i = 0; i < tokenIds.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = tokenIds.slice(i, i + BATCH_CHUNK_SIZE);
+      try {
+        const data = await alchemyPost("getNFTMetadataBatch", {
+          tokens: chunk.map(id => ({ contractAddress: contract, tokenId: String(id) })),
+        });
+        const nfts = Array.isArray(data.nfts) ? data.nfts : Array.isArray(data) ? data : [];
+        allNfts.push(...nfts);
+      } catch (chunkErr) {
+        console.warn(`Batch chunk ${i}-${i + chunk.length} failed:`, chunkErr.message);
+        // Skip failed chunk, try rest
+      }
+    }
+
+    return allNfts.map(nft => normalizeToken(nft, metadataBase));
   } catch (err) {
     console.warn("Batch token fetch failed:", err.message);
     return [];
@@ -487,7 +743,7 @@ export async function connectWallet() {
     if (err.message === "timeout" || err.code === -32002) {
       return { error: "timeout" };
     }
-    return { error: err.code === 4001 ? "denied" : err.message };
+    return { error: err.code === 4001 ? "denied" : "connection-failed" };
   }
 }
 
@@ -513,31 +769,21 @@ export async function fulfillSeaportOrder(listing) {
     const signer = await provider.getSigner();
     const buyerAddress = await signer.getAddress();
 
-    // Step 1: Get fulfillment transaction data from OpenSea
-    const fulfillRes = await fetch("https://api.opensea.io/api/v2/listings/fulfillment_data", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "x-api-key": OPENSEA_KEY,
-      },
-      body: JSON.stringify({
+    // Step 1: Get fulfillment transaction data from OpenSea (via proxy)
+    let fulfillData;
+    try {
+      fulfillData = await openseaPost("listings/fulfillment_data", {
         listing: {
           hash: listing.orderHash,
           chain: "ethereum",
           protocol_address: listing.protocolAddress || listing.orderData?.protocolAddress,
         },
         fulfiller: { address: buyerAddress },
-      }),
-    });
-
-    if (!fulfillRes.ok) {
-      const errText = await fulfillRes.text();
-      console.error("Fulfillment API error:", fulfillRes.status, errText);
+      });
+    } catch (err) {
+      console.error("Fulfillment API error:", err.message);
       return { error: "failed", message: "Could not get fulfillment data from OpenSea" };
     }
-
-    const fulfillData = await fulfillRes.json();
     const txData = fulfillData.fulfillment_data?.transaction;
 
     if (!txData?.to || !txData?.value) {

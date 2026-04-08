@@ -1,17 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
-import { fetchWalletNfts, shortenAddress } from "../api";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { fetchWalletNfts, fetchCollectionStats, fetchActivity, shortenAddress } from "../api";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
-const FLOOR_ESTIMATE = 0.035;
 const MAX_GRID = 24;
 
 const EVENT_COLORS = {
-  sale: "#4ade80",
-  ask: "#fbbf24",
-  bid: "#818cf8",
+  sale: "var(--green)",
+  ask: "var(--yellow)",
+  bid: "var(--purple)",
   transfer: "var(--text-dim)",
-  mint: "#c8a850",
+  mint: "var(--gold)",
 };
 
 const EVENT_LABELS = {
@@ -85,9 +85,11 @@ function Badge({ label, icon, color }) {
   );
 }
 
-export default function OnChainProfile({ address, onClose, onPick }) {
+export default function OnChainProfile({ address, onClose, onPick, wallet, onEdit }) {
+  const collection = useActiveCollection();
   const [tokens, setTokens] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [floorPrice, setFloorPrice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [ensName, setEnsName] = useState(null);
   const [ensAvatar, setEnsAvatar] = useState(null);
@@ -95,6 +97,7 @@ export default function OnChainProfile({ address, onClose, onPick }) {
   const [showAll, setShowAll] = useState(false);
   const [activities, setActivities] = useState([]);
   const [visible, setVisible] = useState(false);
+  const prevCollectionRef = useRef(collection.contract);
 
   // Slide-in animation
   useEffect(() => {
@@ -102,13 +105,26 @@ export default function OnChainProfile({ address, onClose, onPick }) {
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  // Fetch wallet NFTs
+  // Reset NFT state when collection changes
+  useEffect(() => {
+    if (prevCollectionRef.current !== collection.contract) {
+      setTokens([]);
+      setTotalCount(0);
+      setFloorPrice(null);
+      setLoading(true);
+      setShowAll(false);
+      setActivities([]);
+      prevCollectionRef.current = collection.contract;
+    }
+  }, [collection.contract]);
+
+  // Fetch wallet NFTs — pass metadataBase so images resolve for all collections
   useEffect(() => {
     if (!address) return;
     let mounted = true;
     setLoading(true);
 
-    fetchWalletNfts(address).then((data) => {
+    fetchWalletNfts(address, collection.contract, collection.metadataBase).then((data) => {
       if (!mounted) return;
       setTokens(data.tokens || []);
       setTotalCount(data.totalCount || 0);
@@ -118,7 +134,16 @@ export default function OnChainProfile({ address, onClose, onPick }) {
     return () => {
       mounted = false;
     };
-  }, [address]);
+  }, [address, collection.contract, collection.metadataBase]);
+
+  // Fetch real floor price for this collection
+  useEffect(() => {
+    let mounted = true;
+    fetchCollectionStats({ contract: collection.contract, slug: collection.slug, openseaSlug: collection.openseaSlug }).then((stats) => {
+      if (mounted && stats.floor != null) setFloorPrice(stats.floor);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [collection.contract, collection.slug, collection.openseaSlug]);
 
   // Resolve ENS
   useEffect(() => {
@@ -151,25 +176,44 @@ export default function OnChainProfile({ address, onClose, onPick }) {
     };
   }, [address]);
 
-  // Mock recent activity for this wallet
+  // Fetch recent activity for this collection
   useEffect(() => {
     if (!address) return;
-    const shortened = shortenAddress(address);
-    const mockActivities = [
-      { type: "sale", token: { id: "4521", name: "#4521" }, price: 0.042, from: shortened, to: "0xab12...f9c3", time: Date.now() - 3600000, marketplace: "OpenSea" },
-      { type: "bid", token: { id: "1138", name: "#1138" }, price: 0.038, from: shortened, to: null, time: Date.now() - 86400000, marketplace: "Blur" },
-      { type: "sale", token: { id: "7890", name: "#7890" }, price: 0.045, from: "0x3f21...8ab1", to: shortened, time: Date.now() - 172800000, marketplace: "OpenSea" },
-      { type: "transfer", token: { id: "2200", name: "#2200" }, price: null, from: shortened, to: "0xdead...beef", time: Date.now() - 259200000, marketplace: null },
-    ];
-    setActivities(mockActivities);
-  }, [address]);
+    let mounted = true;
+    fetchActivity({ contract: collection.contract, limit: 4 })
+      .then(data => {
+        if (!mounted) return;
+        setActivities((data.activities || []).slice(0, 4));
+      })
+      .catch(() => {
+        if (mounted) setActivities([]);
+      });
+    return () => { mounted = false; };
+  }, [address, collection.contract]);
 
   const handleCopy = useCallback(() => {
     if (!address) return;
-    navigator.clipboard.writeText(address).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
+    try {
+      navigator.clipboard.writeText(address).then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }).catch(() => {
+        // Fallback for insecure contexts or denied permission
+        const el = document.createElement("textarea");
+        el.value = address;
+        el.style.position = "fixed";
+        el.style.opacity = "0";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      });
+    } catch {
+      // Clipboard API not available at all
+      setCopied(false);
+    }
   }, [address]);
 
   const handleClose = useCallback(() => {
@@ -180,9 +224,10 @@ export default function OnChainProfile({ address, onClose, onPick }) {
   if (!address) return null;
 
   const displayTokens = showAll ? tokens : tokens.slice(0, MAX_GRID);
-  const portfolioValue = totalCount * FLOOR_ESTIMATE;
+  const portfolioValue = floorPrice != null ? totalCount * floorPrice : null;
   const isWhale = totalCount >= 10;
   const isCollector = totalCount >= 5;
+  const isOwnProfile = wallet && address.toLowerCase() === wallet.toLowerCase();
 
   return (
     <div
@@ -237,7 +282,7 @@ export default function OnChainProfile({ address, onClose, onPick }) {
             transition: "color 0.2s, border-color 0.2s",
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.color = "#c8a850";
+            e.currentTarget.style.color = "var(--gold)";
             e.currentTarget.style.borderColor = "rgba(200,168,80,0.5)";
           }}
           onMouseLeave={(e) => {
@@ -296,15 +341,15 @@ export default function OnChainProfile({ address, onClose, onPick }) {
               style={{
                 fontFamily: "var(--mono)",
                 fontSize: ensName ? 12 : 16,
-                color: ensName ? "#777" : "var(--text)",
+                color: ensName ? "var(--text-dim)" : "var(--text)",
                 cursor: "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
                 transition: "color 0.2s",
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = "#c8a850")}
-              onMouseLeave={(e) => (e.currentTarget.style.color = ensName ? "#777" : "var(--text)")}
+              onMouseEnter={(e) => (e.currentTarget.style.color = "var(--gold)")}
+              onMouseLeave={(e) => (e.currentTarget.style.color = ensName ? "var(--text-dim)" : "var(--text)")}
             >
               {shortenAddress(address)}
               <span style={{ fontSize: 10, opacity: 0.6 }}>
@@ -319,9 +364,40 @@ export default function OnChainProfile({ address, onClose, onPick }) {
                 marginTop: 6,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
               }}
             >
-              On-Chain Identity Profile
+              <span>{collection.name} &middot; On-Chain Profile</span>
+              {isOwnProfile && onEdit && (
+                <button
+                  onClick={onEdit}
+                  style={{
+                    background: "none",
+                    border: "1px solid rgba(200,168,80,0.3)",
+                    borderRadius: 4,
+                    padding: "2px 8px",
+                    fontFamily: "var(--mono)",
+                    fontSize: 9,
+                    color: "var(--gold)",
+                    cursor: "pointer",
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    transition: "background 0.2s, border-color 0.2s",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = "rgba(200,168,80,0.1)";
+                    e.currentTarget.style.borderColor = "rgba(200,168,80,0.5)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "none";
+                    e.currentTarget.style.borderColor = "rgba(200,168,80,0.3)";
+                  }}
+                >
+                  Edit
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -338,19 +414,19 @@ export default function OnChainProfile({ address, onClose, onPick }) {
         >
           {[
             {
-              label: "NAKAMIGOS OWNED",
+              label: `${collection.name.toUpperCase()} OWNED`,
               value: loading ? "\u2014" : totalCount,
               gold: true,
             },
             {
               label: "EST. VALUE",
-              value: loading ? "\u2014" : `${portfolioValue.toFixed(3)}`,
-              eth: true,
+              value: loading ? "\u2014" : portfolioValue != null ? `${portfolioValue.toFixed(3)}` : "\u2014",
+              eth: !loading && portfolioValue != null,
               gold: true,
             },
             {
               label: "STATUS",
-              value: "Active Trader",
+              value: loading ? "\u2014" : totalCount === 0 ? "Observer" : isWhale ? "Whale" : isCollector ? "Collector" : "Holder",
               gold: false,
             },
           ].map((stat, i) => (
@@ -378,7 +454,7 @@ export default function OnChainProfile({ address, onClose, onPick }) {
                   fontFamily: "var(--display)",
                   fontSize: 20,
                   fontWeight: 700,
-                  color: stat.gold ? "#c8a850" : "var(--text-dim)",
+                  color: stat.gold ? "var(--gold)" : "var(--text-dim)",
                 }}
               >
                 {stat.eth && stat.value !== "\u2014" && <Eth size={15} />}
@@ -398,11 +474,14 @@ export default function OnChainProfile({ address, onClose, onPick }) {
             borderBottom: "1px solid rgba(200,168,80,0.08)",
           }}
         >
-          <Badge label="Diamond Hands" icon="\uD83D\uDC8E" color="#60a5fa" />
-          {isWhale && <Badge label="Whale" icon="\uD83D\uDC33" color="#c8a850" />}
-          {isCollector && <Badge label="Collector" icon="\u2B50" color="#a78bfa" />}
+          {isWhale && <Badge label="Whale" icon={"\uD83D\uDC33"} color="var(--gold)" />}
+          {isWhale && <Badge label="Diamond Hands" icon={"\uD83D\uDC8E"} color="var(--naka-blue)" />}
+          {isCollector && !isWhale && <Badge label="Collector" icon={"\u2B50"} color="var(--purple)" />}
           {!isWhale && !isCollector && totalCount > 0 && (
-            <Badge label="Holder" icon="\u2728" color="#4ade80" />
+            <Badge label="Holder" icon={"\u2728"} color="var(--green)" />
+          )}
+          {totalCount === 0 && !loading && (
+            <Badge label="Observer" icon={"\uD83D\uDC41"} color="var(--text-muted)" />
           )}
         </div>
 
@@ -435,7 +514,7 @@ export default function OnChainProfile({ address, onClose, onPick }) {
                   border: "none",
                   fontFamily: "var(--mono)",
                   fontSize: 10,
-                  color: "#c8a850",
+                  color: "var(--gold)",
                   cursor: "pointer",
                   letterSpacing: "0.04em",
                   padding: 0,
@@ -457,26 +536,20 @@ export default function OnChainProfile({ address, onClose, onPick }) {
               {Array.from({ length: 8 }).map((_, i) => (
                 <div
                   key={i}
+                  className="skeleton"
                   style={{
                     aspectRatio: "1",
                     borderRadius: 8,
-                    background: "rgba(200,168,80,0.06)",
-                    animation: "pulse 1.8s ease-in-out infinite",
+                    animationDelay: `${i * 50}ms`,
                   }}
                 />
               ))}
             </div>
           ) : tokens.length === 0 ? (
-            <div
-              style={{
-                textAlign: "center",
-                padding: "32px 0",
-                fontFamily: "var(--display)",
-                fontSize: 13,
-                color: "var(--text-dim)",
-              }}
-            >
-              No Nakamigos found in this wallet.
+            <div className="empty-state" style={{ padding: "32px 0", minHeight: "auto" }}>
+              <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDDBC"}</div>
+              <div className="empty-state-title" style={{ fontSize: 13 }}>No {collection.name} Found</div>
+              <div className="empty-state-text" style={{ fontSize: 10 }}>This wallet does not hold any {collection.name} NFTs.</div>
             </div>
           ) : (
             <div
@@ -560,21 +633,15 @@ export default function OnChainProfile({ address, onClose, onPick }) {
           </div>
 
           {activities.length === 0 ? (
-            <div
-              style={{
-                textAlign: "center",
-                padding: "20px 0",
-                fontFamily: "var(--display)",
-                fontSize: 13,
-                color: "var(--text-dim)",
-              }}
-            >
-              No recent activity found.
+            <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+              <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83D\uDCCA"}</div>
+              <div className="empty-state-title" style={{ fontSize: 13 }}>No Recent Activity</div>
+              <div className="empty-state-text" style={{ fontSize: 10 }}>Activity for this wallet will appear here as trades happen.</div>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {activities.map((a, i) => {
-                const color = EVENT_COLORS[a.type] || "#666";
+                const color = EVENT_COLORS[a.type] || "var(--text-muted)";
                 const label = EVENT_LABELS[a.type] || a.type;
 
                 return (
@@ -634,7 +701,7 @@ export default function OnChainProfile({ address, onClose, onPick }) {
                         style={{
                           fontFamily: "var(--mono)",
                           fontSize: 12,
-                          color: "#c8a850",
+                          color: "var(--gold)",
                           fontWeight: 600,
                           display: "flex",
                           alignItems: "center",

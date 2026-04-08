@@ -5,6 +5,7 @@
  *
  *   CREATE TABLE messages (
  *     id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+ *     slug text NOT NULL DEFAULT 'nakamigos',
  *     author text NOT NULL,
  *     text text NOT NULL CHECK (char_length(text) <= 280),
  *     token_id text,
@@ -12,13 +13,16 @@
  *     created_at timestamptz DEFAULT now()
  *   );
  *
- *   -- Rate-limit: prevent inserts if the same author posted within 5 seconds
+ *   CREATE INDEX idx_messages_slug ON messages(slug);
+ *
+ *   -- Rate-limit: prevent inserts if the same author posted within 5 seconds (per collection)
  *   CREATE OR REPLACE FUNCTION check_message_rate_limit()
  *   RETURNS TRIGGER AS $$
  *   BEGIN
  *     IF EXISTS (
  *       SELECT 1 FROM messages
  *       WHERE author = NEW.author
+ *         AND slug = NEW.slug
  *         AND created_at > now() - interval '5 seconds'
  *     ) THEN
  *       RAISE EXCEPTION 'Rate limit exceeded';
@@ -39,6 +43,7 @@
  *   -- Anyone can insert (author is stored but not auth-verified; see note below)
  *   CREATE POLICY "Anyone can insert" ON messages FOR INSERT WITH CHECK (
  *     char_length(text) <= 280 AND char_length(author) <= 42
+ *     AND char_length(slug) <= 64
  *   );
  *
  *   -- Updates restricted to the likes column only
@@ -81,20 +86,23 @@ export const supabase = CHAT_ENABLED
 
 /* ── localStorage helpers (fallback) ──────────────────────────────── */
 
-const STORAGE_KEY = "nakamigos_chat";
+function chatStorageKey(slug) {
+  if (!slug) throw new Error("[supabase] chatStorageKey requires a collection slug");
+  return `${slug}_chat`;
+}
 
-function loadLocal() {
+function loadLocal(slug) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(chatStorageKey(slug));
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-function saveLocal(msgs) {
+function saveLocal(msgs, slug) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs));
+    localStorage.setItem(chatStorageKey(slug), JSON.stringify(msgs));
   } catch {
     /* quota exceeded */
   }
@@ -106,6 +114,7 @@ function saveLocal(msgs) {
 function rowToMsg(row) {
   return {
     id: row.id,
+    slug: row.slug ?? "",
     author: row.author,
     text: row.text,
     tokenId: row.token_id ?? null,
@@ -125,9 +134,13 @@ function generateLocalId() {
  * @param {{ tokenId?: string, limit?: number, offset?: number }} options
  * @returns {Promise<Array>}
  */
-export async function fetchMessages({ tokenId = null, limit = 100, offset = 0 } = {}) {
+export async function fetchMessages({ tokenId = null, limit = 100, offset = 0, slug } = {}) {
+  if (!slug) {
+    console.error("[supabase] fetchMessages requires a collection slug");
+    return [];
+  }
   if (!CHAT_ENABLED) {
-    const all = loadLocal();
+    const all = loadLocal(slug);
     const filtered = tokenId != null
       ? all.filter((m) => m.tokenId === tokenId)
       : all;
@@ -137,6 +150,7 @@ export async function fetchMessages({ tokenId = null, limit = 100, offset = 0 } 
   let query = supabase
     .from("messages")
     .select("*")
+    .eq("slug", slug)
     .order("created_at", { ascending: true })
     .range(offset, offset + limit - 1);
 
@@ -157,26 +171,31 @@ export async function fetchMessages({ tokenId = null, limit = 100, offset = 0 } 
  * @param {{ author: string, text: string, tokenId?: string }} params
  * @returns {Promise<object|null>} The created message, or null on failure.
  */
-export async function sendMessage({ author, text, tokenId = null }) {
+export async function sendMessage({ author, text, tokenId = null, slug }) {
+  if (!slug) {
+    console.error("[supabase] sendMessage requires a collection slug");
+    return null;
+  }
   author = author?.toLowerCase() || author;
   if (!CHAT_ENABLED) {
     const msg = {
       id: generateLocalId(),
+      slug,
       author,
       text,
       tokenId,
       likes: [],
       timestamp: Date.now(),
     };
-    const all = loadLocal();
+    const all = loadLocal(slug);
     all.push(msg);
-    saveLocal(all);
+    saveLocal(all, slug);
     return msg;
   }
 
   const { data, error } = await supabase
     .from("messages")
-    .insert({ author, text, token_id: tokenId })
+    .insert({ author, text, token_id: tokenId, slug })
     .select()
     .single();
 
@@ -192,21 +211,21 @@ export async function sendMessage({ author, text, tokenId = null }) {
  * @param {{ messageId: string, wallet: string }} params
  * @returns {Promise<object|null>}
  */
-export async function toggleLike({ messageId, wallet }) {
+export async function toggleLike({ messageId, wallet, slug }) {
   wallet = wallet?.toLowerCase() || wallet;
   if (!CHAT_ENABLED) {
-    const all = loadLocal();
+    const all = loadLocal(slug);
     const updated = all.map((m) => {
       if (m.id !== messageId) return m;
-      const already = m.likes.includes(wallet);
+      const already = m.likes.some((w) => w.toLowerCase() === wallet.toLowerCase());
       return {
         ...m,
         likes: already
-          ? m.likes.filter((w) => w !== wallet)
+          ? m.likes.filter((w) => w.toLowerCase() !== wallet.toLowerCase())
           : [...m.likes, wallet],
       };
     });
-    saveLocal(updated);
+    saveLocal(updated, slug);
     const msg = updated.find((m) => m.id === messageId);
     return msg || null;
   }
@@ -232,17 +251,27 @@ export async function toggleLike({ messageId, wallet }) {
  * @param {(payload: { eventType: string, new: object, old: object }) => void} callback
  * @returns {{ unsubscribe: () => void }} A handle with an unsubscribe method.
  */
-export function subscribeToMessages(callback) {
+export function subscribeToMessages(callback, { slug } = {}) {
+  if (!slug) {
+    console.error("[supabase] subscribeToMessages requires a collection slug");
+    return { unsubscribe: () => {} };
+  }
   if (!CHAT_ENABLED) {
     // No real-time in local mode; return a no-op handle.
     return { unsubscribe: () => {} };
   }
 
+  const filterSlug = slug;
   const channel = supabase
-    .channel("messages-realtime")
+    .channel(`messages-realtime-${filterSlug}`)
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "messages" },
+      {
+        event: "*",
+        schema: "public",
+        table: "messages",
+        filter: `slug=eq.${filterSlug}`,
+      },
       (payload) => {
         callback({
           eventType: payload.eventType,

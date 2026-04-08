@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { Eth } from "./Icons";
 import { fetchTokenOffers, fetchBestOffer, acceptOffer } from "../api-offers";
+import { useActiveCollection } from "../contexts/CollectionContext";
 
 export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, ownerAddress }) {
+  const collection = useActiveCollection();
   const [offers, setOffers] = useState([]);
   const [bestOffer, setBestOffer] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -12,14 +14,14 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
     if (!tokenId) return;
     setLoading(true);
     Promise.all([
-      fetchTokenOffers(tokenId),
-      fetchBestOffer(tokenId),
+      fetchTokenOffers(tokenId, collection.contract),
+      fetchBestOffer(tokenId, collection.openseaSlug || collection.slug),
     ]).then(([allOffers, best]) => {
       setOffers(allOffers);
       setBestOffer(best);
       setLoading(false);
     }).catch(() => setLoading(false));
-  }, [tokenId]);
+  }, [tokenId, collection.contract, collection.slug, collection.openseaSlug]);
 
   const handleAccept = useCallback(async (offer) => {
     if (!wallet) return;
@@ -28,11 +30,11 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
       addToast?.("Accepting offer...", "info");
       const result = await acceptOffer(offer);
       if (result.success) {
-        addToast?.(`Offer accepted! tx: ${result.hash.slice(0, 10)}...`, "success");
+        addToast?.("Offer accepted successfully!", "success");
       } else if (result.error === "rejected") {
-        addToast?.("Transaction cancelled", "info");
+        addToast?.("Offer acceptance was declined in your wallet.", "info");
       } else {
-        addToast?.(result.message || "Failed to accept offer", "error");
+        addToast?.("Failed to accept offer. Please try again.", "error");
       }
     } catch {
       addToast?.("Failed to accept offer — please try again", "error");
@@ -43,7 +45,9 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
 
   const timeLeft = (expiry) => {
     if (!expiry) return "";
-    const diff = expiry.getTime() - Date.now();
+    const ms = expiry instanceof Date ? expiry.getTime() : new Date(expiry).getTime();
+    if (!Number.isFinite(ms)) return "";
+    const diff = ms - Date.now();
     if (diff <= 0) return "Expired";
     const hours = Math.floor(diff / 3600000);
     if (hours >= 24) return `${Math.floor(hours / 24)}d left`;
@@ -87,7 +91,7 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
               BEST OFFER
             </div>
             <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 600, color: "var(--text)", marginTop: 2 }}>
-              <Eth size={12} /> {bestOffer.price.toFixed(4)}
+              <Eth size={12} /> {Number.isFinite(bestOffer.price) ? bestOffer.price.toFixed(4) : "—"}
             </div>
           </div>
           {wallet && ownerAddress?.toLowerCase() === wallet?.toLowerCase() && bestOffer.maker?.toLowerCase() !== wallet?.toLowerCase() && (
@@ -104,16 +108,24 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
       )}
 
       {loading ? (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", padding: "8px 0" }}>
-          Loading offers...
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 0" }}>
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="skeleton" style={{ height: 40, borderRadius: 8, animationDelay: `${i * 60}ms` }} />
+          ))}
         </div>
       ) : offers.length === 0 && !bestOffer ? (
-        <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", padding: "8px 0" }}>
-          No offers yet. Be the first!
+        <div className="empty-state" style={{ padding: "24px 0", minHeight: "auto" }}>
+          <div className="empty-state-icon" style={{ fontSize: 28, marginBottom: 8 }}>{"\uD83E\uDD1D"}</div>
+          <div className="empty-state-title" style={{ fontSize: 13 }}>No Offers Yet</div>
+          <div className="empty-state-text" style={{ fontSize: 10 }}>Be the first to make an offer on this NFT.</div>
         </div>
       ) : (
         <div style={{ maxHeight: 200, overflowY: "auto" }}>
-          {offers.filter(o => !o.expiry || o.expiry.getTime() > Date.now()).map((offer, i) => (
+          {offers.filter(o => {
+            if (!o.expiry) return true;
+            const ms = o.expiry instanceof Date ? o.expiry.getTime() : new Date(o.expiry).getTime();
+            return !Number.isFinite(ms) || ms > Date.now();
+          }).map((offer, i) => (
             <div
               key={offer.orderHash || i}
               style={{
@@ -123,7 +135,7 @@ export default function OfferPanel({ tokenId, wallet, addToast, onMakeOffer, own
             >
               <div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)" }}>
-                  <Eth size={10} /> {offer.price.toFixed(4)}
+                  <Eth size={10} /> {Number.isFinite(offer.price) ? offer.price.toFixed(4) : "—"}
                 </div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", marginTop: 2 }}>
                   {offer.maker ? `${offer.maker.slice(0, 6)}...${offer.maker.slice(-4)}` : ""}

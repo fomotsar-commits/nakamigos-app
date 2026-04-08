@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useCallback } from "react";
 import NftImage from "./NftImage";
 
 export default function NftMarquee({ tokens, onPick }) {
   const { row1, row2 } = useMemo(() => {
-    const withImages = tokens.filter((t) => t.image);
+    const withImages = tokens.filter((t) => t.image || t.id != null);
     return {
       row1: withImages.slice(0, 20),
       row2: withImages.slice(20, 40),
@@ -12,33 +12,74 @@ export default function NftMarquee({ tokens, onPick }) {
 
   if (row1.length < 4) return null;
 
-  const renderTrack = (items) =>
-    items.map((nft) => (
-      <div key={nft.id} className="marquee-item" onClick={() => onPick?.(nft)}>
-        <NftImage nft={nft} style={{ width: 36, height: 36, borderRadius: 4, objectFit: "cover", imageRendering: "pixelated" }} />
-        <div>
-          <div className="marquee-item-name">{nft.name}</div>
-          {nft.rank && <div className="marquee-item-rank">#{nft.rank}</div>}
-        </div>
-      </div>
-    ));
-
   return (
     <div className="nft-marquee">
-      <div className="marquee-row">
-        <div className="marquee-track">
-          {renderTrack(row1)}
-          {renderTrack(row1)}
-        </div>
-      </div>
+      <MarqueeRow items={row1} onPick={onPick} direction="left" />
       {row2.length >= 4 && (
-        <div className="marquee-row">
-          <div className="marquee-track">
-            {renderTrack(row2)}
-            {renderTrack(row2)}
-          </div>
-        </div>
+        <MarqueeRow items={row2} onPick={onPick} direction="right" />
       )}
+    </div>
+  );
+}
+
+function MarqueeRow({ items, onPick, direction }) {
+  const trackRef = useRef(null);
+
+  const handlePause = useCallback(() => {
+    if (trackRef.current) trackRef.current.style.animationPlayState = "paused";
+  }, []);
+
+  const handleResume = useCallback(() => {
+    if (trackRef.current) trackRef.current.style.animationPlayState = "running";
+  }, []);
+
+  return (
+    <div
+      className="marquee-row"
+      onMouseEnter={handlePause}
+      onMouseLeave={handleResume}
+      onFocus={handlePause}
+      onBlur={handleResume}
+    >
+      <div
+        ref={trackRef}
+        className={`marquee-track marquee-${direction}`}
+      >
+        {items.map((nft) => (
+          <MarqueeItem key={`a-${nft.id}`} nft={nft} onPick={onPick} />
+        ))}
+        {items.map((nft) => (
+          <MarqueeItem key={`b-${nft.id}`} nft={nft} onPick={onPick} aria-hidden="true" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MarqueeItem({ nft, onPick, ...rest }) {
+  return (
+    <div
+      className="marquee-item"
+      onClick={() => onPick?.(nft)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onPick?.(nft);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={nft.name}
+      {...rest}
+    >
+      <NftImage
+        nft={nft}
+        style={{ width: 36, height: 36, borderRadius: 4, objectFit: "cover" }}
+      />
+      <div>
+        <div className="marquee-item-name">{nft.name}</div>
+        {nft.rank && <div className="marquee-item-rank">#{nft.rank}</div>}
+      </div>
     </div>
   );
 }

@@ -25,7 +25,7 @@ const connectorList = [
       provider: (win) => win?.rainbow?.ethereum,
     },
   }),
-  coinbaseWallet({ appName: "Nakamigos Gallery" }),
+  coinbaseWallet({ appName: "NFT Gallery" }),
 ];
 
 // Only add WalletConnect + Rainbow when a real project ID is configured
@@ -49,8 +49,11 @@ const queryClient = new QueryClient({
   },
 });
 
-// ═══ Wallet Context ═══
+// ═══ Wallet Contexts (split for granular re-renders) ═══
 const WalletContext = createContext(undefined);
+const WalletStateContext = createContext(undefined);
+const WalletActionsContext = createContext(undefined);
+const WalletUIContext = createContext(undefined);
 
 // ═══ Wrong Network Banner ═══
 function WrongNetworkBanner({ onSwitch, switching }) {
@@ -62,7 +65,7 @@ function WrongNetworkBanner({ onSwitch, switching }) {
         top: 0,
         left: 0,
         right: 0,
-        zIndex: 99999,
+        zIndex: 10400,
         background: "linear-gradient(135deg, #dc2626, #b91c1c)",
         color: "#fff",
         padding: "12px 20px",
@@ -77,7 +80,7 @@ function WrongNetworkBanner({ onSwitch, switching }) {
       }}
     >
       <span style={{ fontSize: 18 }}>&#9888;</span>
-      <span>Wrong network detected. Nakamigos Gallery requires Ethereum Mainnet.</span>
+      <span>Wrong network detected. This app requires Ethereum Mainnet.</span>
       <button
         onClick={onSwitch}
         disabled={switching}
@@ -143,27 +146,55 @@ function WalletInner({ children }) {
     [connectors]
   );
 
-  const value = useMemo(
+  // ── Split context values ──
+
+  const stateValue = useMemo(
     () => ({
       address: address || null,
       isConnected,
       walletName,
-      isPending,
       isWrongNetwork,
-      connectError: connectError?.message || null,
+    }),
+    [address, isConnected, walletName, isWrongNetwork]
+  );
+
+  const actionsValue = useMemo(
+    () => ({
       connectWallet,
       disconnect,
-      availableConnectors,
+      switchChain: handleSwitchChain,
     }),
-    [address, isConnected, walletName, isPending, isWrongNetwork, connectError, connectWallet, disconnect, availableConnectors]
+    [connectWallet, disconnect, handleSwitchChain]
+  );
+
+  const uiValue = useMemo(
+    () => ({
+      isPending,
+      connectError: connectError?.message || null,
+      availableConnectors,
+      isSwitching,
+    }),
+    [isPending, connectError, availableConnectors, isSwitching]
+  );
+
+  // Legacy combined value for backward-compat useWallet()
+  const value = useMemo(
+    () => ({ ...stateValue, ...actionsValue, ...uiValue }),
+    [stateValue, actionsValue, uiValue]
   );
 
   return (
     <WalletContext.Provider value={value}>
-      {isWrongNetwork && (
-        <WrongNetworkBanner onSwitch={handleSwitchChain} switching={isSwitching} />
-      )}
-      {children}
+      <WalletStateContext.Provider value={stateValue}>
+        <WalletActionsContext.Provider value={actionsValue}>
+          <WalletUIContext.Provider value={uiValue}>
+            {isWrongNetwork && (
+              <WrongNetworkBanner onSwitch={handleSwitchChain} switching={isSwitching} />
+            )}
+            {children}
+          </WalletUIContext.Provider>
+        </WalletActionsContext.Provider>
+      </WalletStateContext.Provider>
     </WalletContext.Provider>
   );
 }
@@ -178,12 +209,30 @@ export function WalletProvider({ children }) {
   );
 }
 
-export function useWallet() {
-  const ctx = useContext(WalletContext);
-  if (ctx === undefined) {
-    throw new Error("useWallet must be used within a WalletProvider");
-  }
+// ═══ Granular hooks (prefer these for performance) ═══
+
+export function useWalletState() {
+  const ctx = useContext(WalletStateContext);
+  if (!ctx) throw new Error("useWalletState must be used within a WalletProvider");
   return ctx;
+}
+
+export function useWalletActions() {
+  const ctx = useContext(WalletActionsContext);
+  if (!ctx) throw new Error("useWalletActions must be used within a WalletProvider");
+  return ctx;
+}
+
+export function useWalletUI() {
+  const ctx = useContext(WalletUIContext);
+  if (!ctx) throw new Error("useWalletUI must be used within a WalletProvider");
+  return ctx;
+}
+
+// ═══ Legacy combined hook (backward compatible) ═══
+
+export function useWallet() {
+  return { ...useWalletState(), ...useWalletActions(), ...useWalletUI() };
 }
 
 // Re-export wagmi config for use in api.js

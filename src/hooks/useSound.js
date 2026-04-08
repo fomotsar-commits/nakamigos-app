@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 
 const NOTE = (name, octave) => 440 * Math.pow(2, ({ C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[name] + (octave - 4) * 12) / 12);
 
@@ -115,12 +115,30 @@ function playSound(ctx, { wave, notes, gain: vol, reverb }) {
 
 export default function useSound() {
   const ctxRef = useRef(null);
+  const mutedRef = useRef(false);
   const [muted, setMuted] = useState(() => {
-    try { return localStorage.getItem('nakamigos_sound_muted') === 'true'; } catch { return false; }
+    try {
+      const stored = localStorage.getItem('nakamigos_sound_muted') === 'true';
+      mutedRef.current = stored;
+      return stored;
+    } catch { return false; }
   });
 
+  // Keep ref in sync with state
+  useEffect(() => { mutedRef.current = muted; }, [muted]);
+
+  // Close AudioContext on unmount
+  useEffect(() => {
+    return () => {
+      if (ctxRef.current) {
+        ctxRef.current.close().catch(() => {});
+        ctxRef.current = null;
+      }
+    };
+  }, []);
+
   const getCtx = useCallback(() => {
-    if (!ctxRef.current) {
+    if (!ctxRef.current || ctxRef.current.state === 'closed') {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ctxRef.current = new AC();
@@ -130,13 +148,13 @@ export default function useSound() {
   }, []);
 
   const play = useCallback((name) => {
-    if (muted) return;
+    if (mutedRef.current) return;
     const sound = SOUNDS[name];
     if (!sound) return;
     const ctx = getCtx();
     if (!ctx) return;
     playSound(ctx, sound);
-  }, [muted, getCtx]);
+  }, [getCtx]);
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
