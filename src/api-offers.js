@@ -4,6 +4,9 @@ import { getProvider } from "./api";
 import { getWethBalance, getWethAllowance, wrapEth, approveWeth } from "./lib/weth";
 import { openseaGet, openseaPost } from "./lib/proxy";
 
+// Reserve 0.005 ETH for gas costs (approve + sign transactions)
+const GAS_BUFFER_WEI = parseEther("0.005");
+
 // ═══ FETCH OFFERS (all via proxy — no API keys in browser) ═══
 
 export async function fetchTokenOffers(tokenId, contract = CONTRACT) {
@@ -112,19 +115,19 @@ export async function createItemOffer({ tokenId, priceEth, expirationHours = 168
 
     const priceWei = parseEther(String(priceEth));
 
-    // Step 1: Check WETH balance and wrap if needed
+    // Step 1: Check WETH balance and wrap if needed (reserve gas buffer)
     const wethBal = await getWethBalance(buyerAddress);
     if (wethBal < priceWei) {
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
-      if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
+      if (ethBal < needed + GAS_BUFFER_WEI) {
+        return { error: "insufficient", message: `Need ${formatEther(needed + GAS_BUFFER_WEI)} more ETH (includes gas buffer)` };
       }
-      // Wrap ETH -> WETH
+      // Wrap ETH -> WETH (leave gas buffer for approve + sign)
       await wrapEth(needed);
     }
 
-    // Step 2: Check WETH allowance for Seaport
+    // Step 2: Check WETH allowance for conduit
     const allowance = await getWethAllowance(buyerAddress);
     if (allowance < priceWei) {
       await approveWeth(priceWei);
@@ -234,13 +237,13 @@ export async function createCollectionOffer({ priceEth, expirationHours = 168, s
     const buyerAddress = await signer.getAddress();
     const priceWei = parseEther(String(priceEth));
 
-    // Step 1: WETH balance & approval
+    // Step 1: WETH balance & approval (reserve gas buffer)
     const wethBal = await getWethBalance(buyerAddress);
     if (wethBal < priceWei) {
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
-      if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
+      if (ethBal < needed + GAS_BUFFER_WEI) {
+        return { error: "insufficient", message: `Need ${formatEther(needed + GAS_BUFFER_WEI)} more ETH (includes gas buffer)` };
       }
       await wrapEth(needed);
     }
@@ -341,13 +344,13 @@ export async function createTraitOffer({ traitType, traitValue, priceEth, expira
     const buyerAddress = await signer.getAddress();
     const priceWei = parseEther(String(priceEth));
 
-    // Step 1: WETH balance & approval (same as item offer)
+    // Step 1: WETH balance & approval (reserve gas buffer)
     const wethBal = await getWethBalance(buyerAddress);
     if (wethBal < priceWei) {
       const ethBal = await browserProvider.getBalance(buyerAddress);
       const needed = priceWei - wethBal;
-      if (ethBal < needed) {
-        return { error: "insufficient", message: `Need ${formatEther(needed)} more ETH to wrap` };
+      if (ethBal < needed + GAS_BUFFER_WEI) {
+        return { error: "insufficient", message: `Need ${formatEther(needed + GAS_BUFFER_WEI)} more ETH (includes gas buffer)` };
       }
       await wrapEth(needed);
     }

@@ -45,7 +45,13 @@ const config = createConfig({
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, gcTime: 5 * 60_000 },
+    queries: {
+      staleTime: 5 * 60_000,        // 5 minutes default
+      gcTime: 30 * 60_000,          // 30 minutes before garbage collection
+      retry: 3,
+      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 30_000),
+      refetchOnWindowFocus: false,   // Critical for NFT apps — prevents disruptive refetches
+    },
   },
 });
 

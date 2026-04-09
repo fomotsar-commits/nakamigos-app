@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Eth } from "./Icons";
 import { shortenAddress } from "../api";
+import { useTradingMode, LITE_HIDDEN_PRIMARY, LITE_HIDDEN_MORE } from "../contexts/TradingModeContext";
 
 function Ticker({ activities }) {
   const [idx, setIdx] = useState(0);
@@ -122,11 +123,13 @@ function ThemeIconSvg({ theme }) {
 
 const PRIMARY_NAV = [
   ["gallery", "Gallery"],
+  ["deals", "Deals"],
   ["listings", "Floor"],
   ["traits", "Traits"],
   ["analytics", "Analytics"],
   ["activity", "Activity"],
   ["collection", "My NFTs"],
+  ["portfolio", "P&L"],
 ];
 
 const MORE_NAV = [
@@ -135,6 +138,7 @@ const MORE_NAV = [
   ["watchlist", "Watchlist"],
   ["favorites", "Favorites"],
   ["bids", "Bids"],
+  ["my-listings", "My Listings"],
   ["alerts", "Alerts"],
   ["chat", "Chat"],
   ["history", "History"],
@@ -195,6 +199,58 @@ const cartBadgeStyle = {
   boxShadow: "0 0 6px var(--naka-blue)",
 };
 
+/* ── Lite / Pro segmented toggle ── */
+const modeToggleWrapStyle = {
+  display: "flex",
+  alignItems: "center",
+  borderRadius: 8,
+  border: "1px solid var(--border)",
+  background: "var(--surface-glass)",
+  backdropFilter: "var(--glass-blur)",
+  overflow: "hidden",
+  height: 34,
+  fontSize: 10,
+  fontFamily: "var(--pixel)",
+  letterSpacing: "0.04em",
+  cursor: "pointer",
+  flexShrink: 0,
+};
+
+function TradingModeToggle() {
+  const { mode, setMode } = useTradingMode();
+  return (
+    <div
+      style={modeToggleWrapStyle}
+      title="Lite mode: simplified view. Pro mode: full trading tools."
+      role="group"
+      aria-label="Trading mode"
+    >
+      {[["lite", "Lite", "var(--naka-blue)"], ["pro", "Pro", "var(--gold)"]].map(([key, label, accent]) => (
+        <button
+          key={key}
+          onClick={() => setMode(key)}
+          aria-pressed={mode === key}
+          style={{
+            padding: "0 10px",
+            height: "100%",
+            border: "none",
+            cursor: "pointer",
+            fontFamily: "var(--pixel)",
+            fontSize: 10,
+            letterSpacing: "0.04em",
+            transition: "background 0.2s, color 0.2s",
+            background: mode === key ? accent : "transparent",
+            color: mode === key ? "#000" : "var(--text-dim)",
+            fontWeight: mode === key ? 700 : 400,
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default memo(function Header({
   tab,
   setTab,
@@ -214,12 +270,26 @@ export default memo(function Header({
   collectionSlug,
   collectionPixelated,
   isLanding,
+  notificationCenter,
 }) {
   const navigate = useNavigate();
+  const { isLite } = useTradingMode();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreBtnRef = useRef(null);
   const [morePos, setMorePos] = useState({ top: 44, right: 16 });
+
+  // Filter nav items based on trading mode
+  const visiblePrimary = useMemo(
+    () => isLite ? PRIMARY_NAV.filter(([k]) => !LITE_HIDDEN_PRIMARY.has(k)) : PRIMARY_NAV,
+    [isLite],
+  );
+  const visibleMore = useMemo(
+    () => isLite ? MORE_NAV.filter(([k]) => !LITE_HIDDEN_MORE.has(k)) : MORE_NAV,
+    [isLite],
+  );
+  const visibleAll = useMemo(() => [...visiblePrimary, ...visibleMore], [visiblePrimary, visibleMore]);
+
   const toggleMore = useCallback(() => {
     setMoreOpen(prev => {
       if (!prev && moreBtnRef.current) {
@@ -280,7 +350,7 @@ export default memo(function Header({
 
         {/* Desktop Nav */}
         <nav className="nav-tabs desktop-nav" aria-label="Main navigation">
-          {PRIMARY_NAV.map(([k, v]) => (
+          {visiblePrimary.map(([k, v]) => (
             <button key={k} onClick={() => handleNav(k)} className={`nav-tab ${tab === k ? "active" : ""}`}>
               {v}
             </button>
@@ -313,7 +383,7 @@ export default memo(function Header({
                 boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
                 backdropFilter: "blur(16px)",
               }}>
-                {MORE_NAV.map(([key, label]) => (
+                {visibleMore.map(([key, label]) => (
                   <button
                     key={key}
                     className={`nav-tab${tab === key ? " active" : ""}`}
@@ -351,6 +421,9 @@ export default memo(function Header({
           </div>
           <Ticker activities={activities} />
 
+          {/* Lite / Pro Toggle */}
+          <TradingModeToggle />
+
           {/* Theme Toggle */}
           <button
             onClick={onCycleTheme}
@@ -360,6 +433,9 @@ export default memo(function Header({
           >
             <ThemeIconSvg theme={themeName} />
           </button>
+
+          {/* Notification Center */}
+          {notificationCenter}
 
           {/* Cart Button */}
           <button
@@ -411,7 +487,7 @@ export default memo(function Header({
       {/* Mobile nav drawer */}
       {mobileOpen && (
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          {ALL_NAV.map(([k, v]) => (
+          {visibleAll.map(([k, v]) => (
             <button key={k} onClick={() => handleNav(k)} className={`mobile-nav-item ${tab === k ? "active" : ""}`}>
               {v}
             </button>

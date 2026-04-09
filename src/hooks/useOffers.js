@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useActiveCollection } from "../contexts/CollectionContext";
 import { fetchCollectionOffers, fetchTraitOffers } from "../api-offers";
+import { offersQuery, queryKeys } from "../lib/queryConfig";
 
 export function useCollectionOffers() {
   const collection = useActiveCollection();
@@ -8,12 +9,10 @@ export function useCollectionOffers() {
   const openseaSlug = collection?.openseaSlug;
   const osSlug = openseaSlug || slug;
   return useQuery({
-    queryKey: ["collection-offers", osSlug],
+    queryKey: queryKeys.collectionOffers(osSlug),
     queryFn: () => fetchCollectionOffers(slug, { openseaSlug }),
-    staleTime: 30_000,
-    gcTime: 5 * 60_000,
+    ...offersQuery,
     enabled: !!osSlug,
-    retry: 2,
   });
 }
 
@@ -23,11 +22,9 @@ export function useTraitOffers() {
   const openseaSlug = collection?.openseaSlug;
   const osSlug = openseaSlug || slug;
   return useQuery({
-    queryKey: ["trait-offers", osSlug],
+    queryKey: queryKeys.traitOffers(osSlug),
     queryFn: () => fetchTraitOffers(slug, { openseaSlug }),
-    staleTime: 30_000,
-    gcTime: 5 * 60_000,
+    ...offersQuery,
     enabled: !!osSlug,
-    retry: 2,
   });
 }

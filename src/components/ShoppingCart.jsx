@@ -3,6 +3,8 @@ import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { fulfillSeaportOrder, getProvider } from "../api";
 import { recordTransaction } from "../lib/transactions";
+import { getFriendlyError } from "../lib/errorMessages";
+import { validateOrderFillability } from "../lib/orderValidator";
 import { useActiveCollection } from "../contexts/CollectionContext";
 import EmptyState from "./EmptyState";
 
@@ -24,6 +26,9 @@ export default function ShoppingCart({
   const [confirming, setConfirming] = useState(false);
   const [estimatedGas, setEstimatedGas] = useState(null);
   const [estimatingGas, setEstimatingGas] = useState(false);
+  // Order validation state: Map of item.id -> { status, reason, warnings }
+  const [validationResults, setValidationResults] = useState({});
+  const [validating, setValidating] = useState(false);
 
   // Detect stale cart prices by comparing with current listings
   const staleItems = useMemo(() => {
@@ -120,6 +125,64 @@ export default function ShoppingCart({
     }
   }, [wallet, purchasableItems.length]);
 
+  // Validate all cart items before checkout
+  const validateCart = useCallback(async () => {
+    if (!cart.length) return;
+    setValidating(true);
+    const results = {};
+
+    try {
+      let ethersProvider = null;
+      const ethProvider = getProvider();
+      if (ethProvider) {
+        const { ethers } = await import("ethers");
+        ethersProvider = new ethers.BrowserProvider(ethProvider);
+      }
+
+      // Validate all items in parallel
+      const validations = await Promise.all(
+        cart.map(async (item) => {
+          if (!item.orderHash) {
+            return { id: item.id, status: "red", reason: "Missing order data", warnings: [] };
+          }
+          try {
+            const result = await validateOrderFillability(ethersProvider, item, wallet);
+            return { id: item.id, ...result };
+          } catch {
+            return { id: item.id, status: "yellow", warnings: ["Validation check failed"], layer: 0 };
+          }
+        })
+      );
+
+      for (const v of validations) {
+        results[v.id] = v;
+      }
+    } catch {
+      // If validation itself fails, don't block -- mark all as yellow
+      for (const item of cart) {
+        results[item.id] = { status: "yellow", warnings: ["Could not validate"], layer: 0 };
+      }
+    }
+
+    setValidationResults(results);
+    setValidating(false);
+
+    // Auto-remove items that definitively fail validation
+    const removedNames = [];
+    for (const item of cart) {
+      const v = results[item.id];
+      if (v?.status === "red") {
+        removedNames.push(`${item.name}: ${v.reason}`);
+        onRemove(item.id);
+      }
+    }
+    if (removedNames.length > 0) {
+      addToast?.(`Removed ${removedNames.length} invalid item${removedNames.length !== 1 ? "s" : ""} from cart`, "warning");
+    }
+
+    return results;
+  }, [cart, wallet, onRemove, addToast]);
+
   // Initiate confirmation step
   const handleSweepClick = useCallback(async () => {
     if (!wallet) {
@@ -140,10 +203,23 @@ export default function ShoppingCart({
       addToast?.(`${itemsMissingOrder.length} item(s) missing order data and will be skipped`, "warning");
     }
 
+    // Run validation before showing confirmation
+    addToast?.("Validating orders...", "info");
+    const results = await validateCart();
+
+    // Check if any purchasable items remain after validation removed red items
+    const remainingPurchasable = purchasableItems.filter(
+      item => !results[item.id] || results[item.id].status !== "red"
+    );
+    if (remainingPurchasable.length === 0) {
+      addToast?.("No valid items remaining in cart", "error");
+      return;
+    }
+
     // Show confirmation step and estimate gas
     setConfirming(true);
     estimateGas();
-  }, [wallet, cart.length, purchasableItems.length, itemsMissingOrder.length, onConnect, addToast, estimateGas]);
+  }, [wallet, cart.length, purchasableItems.length, itemsMissingOrder.length, onConnect, addToast, estimateGas, validateCart]);
 
   // Execute the actual sweep after confirmation
   const handleConfirmSweep = useCallback(async () => {
@@ -156,9 +232,6 @@ export default function ShoppingCart({
       setProgress({ current: i + 1, total: purchasableItems.length });
 
       // Re-check that the listing is still available at the expected price.
-      // The fulfillSeaportOrder call fetches fresh fulfillment data from
-      // OpenSea, which will fail if the order was already filled or cancelled.
-      // We also compare against current listings to warn about price changes.
       if (listings?.length) {
         const currentListing = listings.find(l => String(l.tokenId) === String(item.id));
         if (!currentListing) {
@@ -184,23 +257,9 @@ export default function ShoppingCart({
         addToast?.("Transaction cancelled by user", "info");
         break;
       } else {
-        // Categorize the error for better UX
-        const errMsg = result.message || "";
-        let diagnostic = `Failed to buy ${item.name}`;
-        if (errMsg.includes("insufficient") || errMsg.includes("balance")) {
-          diagnostic += " — Insufficient ETH balance";
-        } else if (errMsg.includes("nonce")) {
-          diagnostic += " — Nonce conflict, try again";
-        } else if (errMsg.includes("gas")) {
-          diagnostic += " — Gas estimation failed, listing may be stale";
-        } else if (errMsg.includes("fulfillment")) {
-          diagnostic += " — Listing no longer available";
-          onRemove(item.id);
-        } else {
-          diagnostic += `: ${errMsg}`;
-        }
-        addToast?.(diagnostic, "error");
-        // Skip and continue with remaining items instead of stopping
+        const friendly = getFriendlyError(result.message || result.error || "Transaction failed");
+        addToast?.(`Failed to buy ${item.name} — ${friendly}`, "error");
+        // Skip and continue with remaining items
         addToast?.(`Skipping ${item.name}, continuing with remaining...`, "warning");
         continue;
       }
@@ -377,25 +436,48 @@ export default function ShoppingCart({
                   </div>
                 </div>
 
-                {/* Order status indicator */}
-                {!item.orderHash && (
-                  <span
-                    title="Missing order data — cannot purchase"
-                    style={{
-                      fontFamily: "var(--mono)",
-                      fontSize: 9,
-                      color: "var(--red, #f87171)",
-                      background: "rgba(248,113,113,0.1)",
-                      border: "1px solid rgba(248,113,113,0.2)",
-                      borderRadius: 4,
-                      padding: "2px 5px",
-                      flexShrink: 0,
-                      letterSpacing: "0.04em",
-                    }}
-                  >
-                    NO ORDER
-                  </span>
-                )}
+                {/* Validation status indicator */}
+                {(() => {
+                  const v = validationResults[item.id];
+                  if (!item.orderHash) {
+                    return (
+                      <span
+                        title="Missing order data — cannot purchase"
+                        style={{
+                          fontFamily: "var(--mono)", fontSize: 9,
+                          color: "var(--red, #f87171)", background: "rgba(248,113,113,0.1)",
+                          border: "1px solid rgba(248,113,113,0.2)", borderRadius: 4,
+                          padding: "2px 5px", flexShrink: 0, letterSpacing: "0.04em",
+                        }}
+                      >
+                        NO ORDER
+                      </span>
+                    );
+                  }
+                  if (!v) return null;
+                  const colors = {
+                    green: { color: "var(--green, #4ade80)", bg: "rgba(74,222,128,0.1)", border: "rgba(74,222,128,0.2)" },
+                    yellow: { color: "var(--yellow, #fbbf24)", bg: "rgba(251,191,36,0.1)", border: "rgba(251,191,36,0.2)" },
+                    red: { color: "var(--red, #f87171)", bg: "rgba(248,113,113,0.1)", border: "rgba(248,113,113,0.2)" },
+                  };
+                  const c = colors[v.status] || colors.yellow;
+                  const label = v.status === "green" ? "VALID" : v.status === "yellow" ? "WARN" : "FAIL";
+                  const title = v.reason || (v.warnings?.length ? v.warnings.join("; ") : "");
+                  return (
+                    <span
+                      title={title}
+                      style={{
+                        fontFamily: "var(--mono)", fontSize: 9,
+                        color: c.color, background: c.bg,
+                        border: `1px solid ${c.border}`, borderRadius: 4,
+                        padding: "2px 5px", flexShrink: 0, letterSpacing: "0.04em",
+                        cursor: title ? "help" : "default",
+                      }}
+                    >
+                      {label}
+                    </span>
+                  );
+                })()}
 
                 {/* Remove button */}
                 <button
@@ -581,6 +663,20 @@ export default function ShoppingCart({
               </div>
             )}
 
+            {/* Validating indicator */}
+            {validating && (
+              <div style={{
+                fontFamily: "var(--mono)",
+                fontSize: 11,
+                color: "var(--naka-blue, #6fa8dc)",
+                textAlign: "center",
+                marginBottom: 10,
+                letterSpacing: "0.04em",
+              }}>
+                Validating orders...
+              </div>
+            )}
+
             {/* Progress */}
             {buying && (
               <div style={{
@@ -700,7 +796,7 @@ export default function ShoppingCart({
             {!confirming && (
               <button
                 onClick={handleSweepClick}
-                disabled={buying}
+                disabled={buying || validating}
                 style={{
                   width: "100%",
                   fontFamily: "var(--display)",
@@ -708,18 +804,18 @@ export default function ShoppingCart({
                   fontWeight: 700,
                   letterSpacing: "0.06em",
                   color: "var(--bg, #000)",
-                  background: buying
+                  background: (buying || validating)
                     ? "rgba(212,168,67,0.4)"
                     : "var(--gold, #d4a843)",
                   border: "none",
                   borderRadius: 8,
                   padding: "12px 0",
-                  cursor: buying ? "not-allowed" : "pointer",
+                  cursor: (buying || validating) ? "not-allowed" : "pointer",
                   transition: "background 0.2s, transform 0.1s",
                   marginBottom: 8,
                 }}
                 onMouseEnter={(e) => {
-                  if (!buying) e.currentTarget.style.filter = "brightness(1.1)";
+                  if (!buying && !validating) e.currentTarget.style.filter = "brightness(1.1)";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.filter = "none";
@@ -733,9 +829,11 @@ export default function ShoppingCart({
               >
                 {buying
                   ? `BUYING ${progress.current}/${progress.total}...`
-                  : wallet
-                    ? "SWEEP ALL"
-                    : "CONNECT WALLET"}
+                  : validating
+                    ? "VALIDATING..."
+                    : wallet
+                      ? "SWEEP ALL"
+                      : "CONNECT WALLET"}
               </button>
             )}
 

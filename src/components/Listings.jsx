@@ -4,9 +4,11 @@ import NftImage from "./NftImage";
 import SweepCalculator from "./SweepCalculator";
 import CollectionOffersPanel from "./CollectionOffersPanel";
 import OrderBookPanel from "./OrderBookPanel";
+import DepthChart from "./DepthChart";
 import MakeOfferModal from "./MakeOfferModal";
 import { OPENSEA_ITEM } from "../constants";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import { useTradingMode } from "../contexts/TradingModeContext";
 import { fetchTokensByIds, fulfillSeaportOrder } from "../api";
 import { recordTransaction } from "../lib/transactions";
 import { fetchCollectionOffers } from "../api-offers";
@@ -151,6 +153,7 @@ function formatTimeAgo(ts) {
 
 export default function Listings({ tokens, stats, listings, listingsLoading, listingsError, listingsSource, activities, activitiesLoading, activitiesEmpty, onPick, wallet, onConnect, addToast, onAddToCart }) {
   const collection = useActiveCollection();
+  const { isLite } = useTradingMode();
   const [extraTokens, setExtraTokens] = useState([]);
   const [sortBy, setSortBy] = useState("price-asc");
   const [saleSortBy, setSaleSortBy] = useState("time-desc");
@@ -448,7 +451,10 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       </div>
 
       {/* Order Book Depth */}
-      <OrderBookPanel listings={listings} collectionOffers={collectionOffers} floorPrice={stats?.floor} />
+      <OrderBookPanel listings={listings} collectionOffers={collectionOffers} floorPrice={stats?.floor} wallet={wallet} onConnect={onConnect} addToast={addToast} />
+
+      {/* Depth Chart Visualization — hidden in Lite mode */}
+      {!isLite && <DepthChart listings={listings} offers={collectionOffers} floorPrice={stats?.floor} collection={collection} />}
 
       {/* Collection & Trait Offers */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 0 }}>
@@ -824,8 +830,8 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
           </div>
         </div>
 
-        {/* Sweep Calculator Sidebar — only shown when there are active listings */}
-        {hasRealListings && (
+        {/* Sweep Calculator Sidebar — only shown when there are active listings; hidden in Lite mode */}
+        {!isLite && hasRealListings && (
           <div>
             <SweepCalculator stats={stats} listings={listedNfts} wallet={wallet} onConnect={onConnect} addToast={addToast} />
           </div>

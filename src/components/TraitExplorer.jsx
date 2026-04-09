@@ -4,6 +4,7 @@ import { TRAIT_LORE } from "../constants";
 import NftImage from "./NftImage";
 import TraitBidPanel from "./TraitBidPanel";
 import MakeOfferModal from "./MakeOfferModal";
+import CharacterTypeExplorer from "./CharacterTypeExplorer";
 
 /* ── Debounce hook ── */
 function useDebounce(value, delay = 250) {
@@ -688,6 +689,15 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
           )}
         </div>
       </div>
+
+      {/* ── Character Type Explorer (Nakamigos only) ── */}
+      {collection.slug === "nakamigos" && (
+        <CharacterTypeExplorer
+          tokens={tokens}
+          listings={listings}
+          onFilterGallery={onFilterGallery}
+        />
+      )}
 
       {/* ── Search + Sort Toolbar ── */}
       <div style={S.toolbar}>

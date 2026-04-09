@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } fro
 import { useLocation, useNavigate } from "react-router-dom";
 import "./App.css";
 import { ThemeProvider, useTheme } from "./contexts/ThemeContext";
+import { TradingModeProvider, useTradingMode, LITE_HIDDEN_ALL } from "./contexts/TradingModeContext";
 import { WalletProvider, useWallet } from "./contexts/WalletContext";
 import { CollectionProvider, useActiveCollection } from "./contexts/CollectionContext";
 import { ToastProvider, useToast } from "./contexts/ToastContext";
@@ -20,6 +21,8 @@ import SplashScreen from "./components/SplashScreen";
 import ShoppingCart from "./components/ShoppingCart";
 import PageTransition from "./components/PageTransition";
 import PriceAlertPanel, { usePriceAlerts } from "./components/PriceAlerts";
+import NotificationCenter from "./components/NotificationCenter";
+import useSmartAlerts from "./hooks/useSmartAlerts";
 import ErrorBoundary from "./components/ErrorBoundary";
 import NotFound from "./components/NotFound";
 import MobileNav from "./components/MobileNav";
@@ -47,6 +50,7 @@ const Favorites = lazy(() => import("./components/Favorites"));
 const NftCompare = lazy(() => import("./components/NftCompare"));
 const Watchlist = lazy(() => import("./components/Watchlist"));
 const BidManager = lazy(() => import("./components/BidManager"));
+const MyListings = lazy(() => import("./components/MyListings"));
 const WhaleIntelligence = lazy(() => import("./components/WhaleIntelligence"));
 const CommunityChat = lazy(() => import("./components/CommunityChat"));
 const TransactionHistory = lazy(() => import("./components/TransactionHistory"));
@@ -58,13 +62,15 @@ const ShareCard = lazy(() => import("./components/ShareCard"));
 const KeyboardHelp = lazy(() => import("./components/KeyboardHelp"));
 const Onboarding = lazy(() => import("./components/Onboarding"));
 const BundleListing = lazy(() => import("./components/BundleListing"));
+const PortfolioTracker = lazy(() => import("./components/PortfolioTracker"));
 const EditProfile = lazy(() => import("./components/EditProfile"));
+const Deals = lazy(() => import("./components/Deals"));
 
 // LazyFallback uses the shared GallerySkeleton from SkeletonFallback.jsx
 const LazyFallback = GallerySkeleton;
 
 // ═══ Route-based tab mapping (multi-collection: /:collection/:tab) ═══
-const VALID_TABS = ["gallery", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "trade", "watchlist", "bids", "alerts", "chat", "history", "sniper"];
+const VALID_TABS = ["gallery", "deals", "whales", "about", "analytics", "collection", "listings", "traits", "activity", "favorites", "trade", "watchlist", "bids", "my-listings", "alerts", "chat", "history", "sniper", "portfolio"];
 
 function parseRoute(pathname) {
   const segments = pathname.replace(/^\//, "").split("/").filter(Boolean);
@@ -234,6 +240,7 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
   const collection = useActiveCollection();
   const location = useLocation();
   const navigate = useNavigate();
+  const { toggleMode: toggleTradingMode, isLite } = useTradingMode();
 
   const { toasts, addToast, removeToast } = useToast();
 
@@ -258,6 +265,13 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
   const { listings, listingsLoading, listingsError, listingsSource, refreshListings, lastRefresh } = useListings();
   const { tier: holderTier, count: holderCount } = useHolderStatus(wallet, collection.contract);
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem(`${collectionSlug}_onboarded`));
+
+  // Lite mode: redirect away from hidden tabs
+  useEffect(() => {
+    if (isLite && LITE_HIDDEN_ALL.has(tab)) {
+      navigate(`/${collectionSlug}`, { replace: true });
+    }
+  }, [isLite, tab, collectionSlug, navigate]);
 
   // On mount (and collection switch — key={collectionSlug} forces remount),
   // update the page title and scroll to top.
@@ -343,6 +357,14 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
 
     const handleKey = (e) => {
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+
+      // Ctrl+Shift+P — toggle Lite/Pro mode
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        toggleTradingMode();
+        return;
+      }
+
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (TAB_KEYS[e.key]) {
@@ -435,7 +457,7 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [handleTabChange, play, toggleMute, toggleFavorite, addToCart, nfts.allTokens, showKeyboardHelp, cartOpen, selected, location.pathname, navigate, collectionSlug]);
+  }, [handleTabChange, play, toggleMute, toggleFavorite, addToCart, nfts.allTokens, showKeyboardHelp, cartOpen, selected, location.pathname, navigate, collectionSlug, toggleTradingMode]);
 
   const handleConnect = useCallback(() => {
     setWalletModalOpen(true);
@@ -488,6 +510,9 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
   // ═══ Price Alerts background monitoring ═══
   usePriceAlerts(nfts.allTokens, addToast);
 
+  // ═══ Smart Alerts engine ═══
+  const smartAlerts = useSmartAlerts(addToast);
+
   // ═══ Tab content renderer ═══
   const renderTab = () => {
     switch (tab) {
@@ -518,6 +543,23 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
             />
           </>
         );
+      case "deals":
+        return (
+          <Deals
+            tokens={nfts.allTokens}
+            listings={listings}
+            listingsLoading={listingsLoading}
+            stats={stats}
+            onPick={setSelected}
+            wallet={wallet}
+            onConnect={handleConnect}
+            addToast={addToast}
+            onAddToCart={addToCart}
+            onRefresh={refreshListings}
+            loadAll={nfts.loadAll}
+            hasMore={nfts.hasMore}
+          />
+        );
       case "listings":
         return (
           <Listings
@@ -531,7 +573,7 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
       case "traits":
         return <TraitExplorer tokens={nfts.allTokens} listings={listings} stats={stats} onPick={setSelected} wallet={wallet} onConnect={handleConnect} addToast={addToast} loadAll={nfts.loadAll} hasMore={nfts.hasMore} onFilterGallery={(key, value) => { nfts.changeFilter({ [key]: [value] }); handleTabChange("gallery"); }} />;
       case "analytics":
-        return <Analytics tokens={nfts.allTokens} stats={stats} activities={activities} />;
+        return <Analytics tokens={nfts.allTokens} stats={stats} activities={activities} listings={listings} onPick={setSelected} />;
       case "activity":
         return <ActivityFeed activities={activities} isLive={isLive} isWebSocketConnected={isWebSocketConnected} addToast={addToast} />;
       case "favorites":
@@ -545,9 +587,11 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
       case "whales":
         return <WhaleIntelligence onViewProfile={setProfileAddress} stats={stats} />;
       case "about":
-        return <About stats={stats} />;
+        return <About stats={stats} onNavigateGallery={(searchTerm) => { nfts.changeFilter({}); handleTabChange("gallery"); setTimeout(() => { const input = document.querySelector(".search-input"); if (input) { const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; nativeInputValueSetter.call(input, searchTerm); input.dispatchEvent(new Event("input", { bubbles: true })); } }, 150); }} onFilterGallery={(key, value) => { nfts.changeFilter({ [key]: [value] }); handleTabChange("gallery"); }} />;
       case "bids":
         return <BidManager wallet={wallet} onConnect={handleConnect} addToast={addToast} onPick={setSelected} tokens={nfts.allTokens} />;
+      case "my-listings":
+        return <MyListings wallet={wallet} onConnect={handleConnect} addToast={addToast} onPick={setSelected} tokens={nfts.allTokens} stats={stats} />;
       case "alerts":
         return <PriceAlertPanel tokens={nfts.allTokens} addToast={addToast} />;
       case "chat":
@@ -568,6 +612,8 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
             onConnect={handleConnect}
           />
         );
+      case "portfolio":
+        return <PortfolioTracker wallet={wallet} onConnect={handleConnect} onPick={setSelected} addToast={addToast} />;
       default:
         return <NotFound onGoHome={() => handleTabChange("gallery")} />;
     }
@@ -596,6 +642,18 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
         collectionImage={collection.image}
         collectionSlug={collectionSlug}
         collectionPixelated={collection.pixelated}
+        notificationCenter={
+          <NotificationCenter
+            config={smartAlerts.config}
+            updateConfig={smartAlerts.updateConfig}
+            history={smartAlerts.history}
+            unreadCount={smartAlerts.unreadCount}
+            markRead={smartAlerts.markRead}
+            markAllRead={smartAlerts.markAllRead}
+            clearHistory={smartAlerts.clearHistory}
+            removeNotification={smartAlerts.removeNotification}
+          />
+        }
       />
 
       <main id="main-content" role="main">
@@ -805,11 +863,13 @@ export default function App() {
     <ErrorBoundary title="App initialization error" onReset={() => window.location.href = '/'}>
       <WalletProvider>
         <ThemeProvider>
-          <ToastProvider>
-            <ModalStackProvider>
-              <AppInner />
-            </ModalStackProvider>
-          </ToastProvider>
+          <TradingModeProvider>
+            <ToastProvider>
+              <ModalStackProvider>
+                <AppInner />
+              </ModalStackProvider>
+            </ToastProvider>
+          </TradingModeProvider>
         </ThemeProvider>
       </WalletProvider>
     </ErrorBoundary>

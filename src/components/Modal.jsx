@@ -4,9 +4,13 @@ import NftImage from "./NftImage";
 import OfferPanel from "./OfferPanel";
 import MakeOfferModal from "./MakeOfferModal";
 import ErrorBoundary from "./ErrorBoundary";
+import TransactionProgress, { useTransactionProgress } from "./TransactionProgress";
 import { OPENSEA_ITEM, ETHERSCAN_TOKEN, CHARACTER_TYPES, GNSS_SPECIES, JB_LEGENDARIES } from "../constants";
 import { useActiveCollection } from "../contexts/CollectionContext";
-import { copyToClipboard, fulfillSeaportOrder, fetchTokenSalesHistory } from "../api";
+import { useTradingMode } from "../contexts/TradingModeContext";
+import { copyToClipboard, fulfillSeaportOrder, fetchTokenSalesHistory, getProvider } from "../api";
+import { validateOrderQuick } from "../lib/orderValidator";
+import { recordTransaction } from "../lib/transactions";
 
 const ComparableSales = lazy(() => import("./ComparableSales").catch(() => ({ default: () => null })));
 
@@ -103,10 +107,40 @@ function PriceHistoryChart({ tokenId, contract }) {
 
 export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, onToggleFavorite, wallet, onConnect, addToast, onViewProfile, floorPrice, statsSupply, allTokens }) {
   const collection = useActiveCollection();
+  const { isLite } = useTradingMode();
   const [copied, setCopied] = useState(null);
   const [buying, setBuying] = useState(false);
   const [showOfferModal, setShowOfferModal] = useState(false);
+  const [orderWarning, setOrderWarning] = useState(null); // { status, reason, warnings }
   const modalRef = useRef(null);
+  const { startTransaction, closeProgress, progressProps } = useTransactionProgress({ collectionName: collection.name });
+
+  // Run quick validation (Layer 1+2) when modal opens with a priced order
+  useEffect(() => {
+    if (!nft?.orderHash || !nft?.price) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let ethersProvider = null;
+        const ethProvider = getProvider();
+        if (ethProvider) {
+          const { ethers } = await import("ethers");
+          ethersProvider = new ethers.BrowserProvider(ethProvider);
+        }
+        const result = await validateOrderQuick(ethersProvider, nft);
+        if (!cancelled) {
+          if (result.status !== "green") {
+            setOrderWarning(result);
+          } else {
+            setOrderWarning(null);
+          }
+        }
+      } catch {
+        // Don't block on validation failure
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [nft?.orderHash, nft?.price, nft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!nft) return;
@@ -311,11 +345,48 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
             </div>
           )}
 
-          {/* Fair Value Estimate */}
-          <FairValueBadge nft={nft} floorPrice={floorPrice} supply={supplyForRarity} />
+          {/* Fair Value Estimate — hidden in Lite mode */}
+          {!isLite && <FairValueBadge nft={nft} floorPrice={floorPrice} supply={supplyForRarity} />}
 
           {/* Price History Chart */}
           <PriceHistoryChart tokenId={nft.id} contract={collection.contract} />
+
+          {/* Order validation warning — hidden in Lite mode */}
+          {!isLite && orderWarning && (
+            <div style={{
+              background: orderWarning.status === "red" ? "rgba(248,113,113,0.08)" : "rgba(251,191,36,0.08)",
+              border: `1px solid ${orderWarning.status === "red" ? "rgba(248,113,113,0.2)" : "rgba(251,191,36,0.2)"}`,
+              borderRadius: 8,
+              padding: "8px 12px",
+              marginBottom: 4,
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 8,
+            }}>
+              <span style={{ fontSize: 14, lineHeight: 1.2 }}>
+                {orderWarning.status === "red" ? "\u26D4" : "\u26A0"}
+              </span>
+              <div style={{ flex: 1 }}>
+                <div style={{
+                  fontFamily: "var(--mono)", fontSize: 10,
+                  color: orderWarning.status === "red" ? "var(--red, #f87171)" : "var(--yellow, #fbbf24)",
+                  letterSpacing: "0.04em", fontWeight: 700,
+                }}>
+                  {orderWarning.status === "red" ? "ORDER INVALID" : "ORDER WARNING"}
+                </div>
+                {orderWarning.reason && (
+                  <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+                    {orderWarning.reason}
+                  </div>
+                )}
+                {orderWarning.warnings?.length > 0 && !orderWarning.reason && (
+                  <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+                    {orderWarning.warnings.join("; ")}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div style={{ display: "flex", gap: 10 }}>
@@ -325,27 +396,19 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                 style={{ flex: 1 }}
                 disabled={buying}
                 aria-label="Buy this NFT"
-                onClick={async () => {
+                onClick={() => {
                   if (!wallet) { onConnect?.(); return; }
                   setBuying(true);
-                  try {
-                    addToast?.(`Purchasing ${collection.name} #${nft.id}...`, "info");
-                    const result = await fulfillSeaportOrder(nft);
-                    if (result.success) {
+                  startTransaction({
+                    nft,
+                    price: Number(nft.price),
+                    onExecute: () => fulfillSeaportOrder(nft),
+                    onSuccess: ({ hash, gasUsed }) => {
+                      recordTransaction({ type: "buy", nft, price: nft.price, hash, wallet, slug: collection.slug });
                       addToast?.(`Success! Bought #${nft.id}`, "success");
-                      onClose();
-                    } else if (result.error === "rejected") {
-                      addToast?.("Transaction cancelled", "info");
-                    } else if (result.error === "insufficient") {
-                      addToast?.("Insufficient ETH balance", "error");
-                    } else {
-                      addToast?.("Purchase failed. Please try again.", "error");
-                    }
-                  } catch {
-                    addToast?.("Purchase failed — please try again", "error");
-                  } finally {
-                    setBuying(false);
-                  }
+                      setBuying(false);
+                    },
+                  });
                 }}
               >
                 {buying ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${Number(nft.price ?? 0).toFixed(4)} ETH`}
@@ -374,8 +437,8 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
             ownerAddress={nft?.owner}
           />
 
-          {/* Comparable Sales */}
-          {allTokens && allTokens.length > 0 && (
+          {/* Comparable Sales — hidden in Lite mode */}
+          {!isLite && allTokens && allTokens.length > 0 && (
             <ErrorBoundary title="">
               <Suspense fallback={null}>
                 <ComparableSales nft={nft} allTokens={allTokens} />
@@ -509,6 +572,14 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
           addToast={addToast}
         />
       )}
+
+      <TransactionProgress
+        {...progressProps}
+        onClose={() => {
+          closeProgress();
+          setBuying(false);
+        }}
+      />
     </div>
   );
 }

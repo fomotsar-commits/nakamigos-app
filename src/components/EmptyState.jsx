@@ -76,6 +76,12 @@ const EMPTY_STATES = {
     description: "Trait-based offers will appear here.",
   },
 
+  myListings: {
+    icon: "\uD83D\uDCCB",
+    title: "No active listings",
+    description: "You don't have any active listings for this collection. List your NFTs on OpenSea to see them here.",
+  },
+
   // --- Bids & trading ---
   bids: {
     icon: "\uD83D\uDCB0",

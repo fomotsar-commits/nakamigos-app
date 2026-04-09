@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Eth } from "./Icons";
 import { getWethBalance, getEthBalance, formatEth } from "../lib/weth";
-import { createItemOffer, createTraitOffer, createCollectionOffer } from "../api-offers";
+import { createItemOffer, createTraitOffer, createCollectionOffer, fetchMyOffers } from "../api-offers";
 import { useActiveCollection } from "../contexts/CollectionContext";
 
 const EXPIRATION_OPTIONS = [
@@ -26,6 +26,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
   const [stepLabel, setStepLabel] = useState("");
   const [wethBal, setWethBal] = useState(null);
   const [ethBal, setEthBal] = useState(null);
+  const [activeOfferTotal, setActiveOfferTotal] = useState(0n);
 
   const isTraitOffer = !!trait;
   const isCollectionOffer = !!collection;
@@ -41,7 +42,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
       ? "TRAIT OFFER"
       : "MAKE OFFER";
 
-  // Load balances
+  // Load balances and active offer totals
   useEffect(() => {
     if (!wallet) return;
     let cancelled = false;
@@ -50,8 +51,17 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
         if (!cancelled) { setWethBal(w); setEthBal(e); }
       })
       .catch(() => {});
+    fetchMyOffers(wallet, collectionContract)
+      .then((offers) => {
+        if (cancelled) return;
+        const total = offers.reduce(
+          (sum, o) => sum + BigInt(o.priceWei || "0"), 0n
+        );
+        setActiveOfferTotal(total);
+      })
+      .catch(() => {});
     return () => { cancelled = true; };
-  }, [wallet]);
+  }, [wallet, collectionContract]);
 
   const handleSubmit = useCallback(async () => {
     if (!wallet) { onConnect?.(); return; }
@@ -271,6 +281,29 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
                 </div>);
               })()}
             </div>
+
+            {/* Overcommitment warning */}
+            {price && wethBal !== null && parseFloat(price) > 0 && (() => {
+              const [whole = "0", frac = ""] = price.split(".");
+              const priceWei = BigInt(whole) * BigInt(1e18) + BigInt((frac + "000000000000000000").slice(0, 18));
+              const totalCommitted = activeOfferTotal + priceWei;
+              if (totalCommitted > wethBal) {
+                return (
+                  <div style={{
+                    fontFamily: "var(--mono)", fontSize: 10, marginBottom: 14,
+                    padding: "8px 12px", borderRadius: 8,
+                    background: "rgba(231,76,60,0.08)", border: "1px solid rgba(231,76,60,0.25)",
+                    color: "var(--red, #e74c3c)", lineHeight: 1.5,
+                  }}>
+                    Warning: Your active offers ({formatEth(activeOfferTotal)} WETH) plus this offer
+                    would total {formatEth(totalCommitted)} WETH, exceeding your balance
+                    of {formatEth(wethBal)} WETH. If multiple offers are accepted simultaneously,
+                    some may fail.
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
             {/* Expiration */}
             <div style={{ marginBottom: 20 }}>

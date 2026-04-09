@@ -5,6 +5,8 @@ import { useActiveCollection } from "../contexts/CollectionContext";
 import { hasPrecomputedRarity } from "../api";
 
 const HolderAnalytics = lazy(() => import("./HolderAnalytics"));
+const CollectionHealth = lazy(() => import("./CollectionHealth"));
+const RarityPriceScatter = lazy(() => import("./RarityPriceScatter"));
 
 function BarChart({ data, maxValue, color = "var(--gold)" }) {
   return (
@@ -88,7 +90,7 @@ const TRAIT_COLORS = [
   "#a3e635",
 ];
 
-export default function Analytics({ tokens, stats, activities }) {
+export default function Analytics({ tokens, stats, activities, listings, onPick }) {
   const collection = useActiveCollection();
   const [selectedTrait, setSelectedTrait] = useState(null);
 
@@ -401,6 +403,41 @@ export default function Analytics({ tokens, stats, activities }) {
           </div>
         )}
       </div>
+
+      {/* Rarity vs Price Scatter Plot */}
+      {listings && listings.length > 0 && tokens.length > 0 && (
+        <Suspense fallback={
+          <div className="analytics-panel" style={{ marginTop: 24 }}>
+            <div className="analytics-panel-header"><h3>Rarity vs Price</h3></div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "16px 0" }}>
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="skeleton" style={{ height: 24, borderRadius: 4, animationDelay: `${i * 50}ms` }} />
+              ))}
+            </div>
+          </div>
+        }>
+          <RarityPriceScatter
+            tokens={tokens}
+            listings={listings}
+            activities={activities}
+            onPick={onPick}
+          />
+        </Suspense>
+      )}
+
+      {/* Collection Health Dashboard */}
+      <Suspense fallback={
+        <div className="analytics-panel" style={{ marginTop: 24 }}>
+          <div className="analytics-panel-header"><h3>Collection Health</h3></div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "16px 0" }}>
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="skeleton" style={{ height: 24, borderRadius: 4, animationDelay: `${i * 50}ms` }} />
+            ))}
+          </div>
+        </div>
+      }>
+        <CollectionHealth stats={stats} activities={activities} />
+      </Suspense>
 
       {/* Holder Distribution */}
       <Suspense fallback={

@@ -1,4 +1,4 @@
-import { WETH, SEAPORT_ADDRESS } from "../constants";
+import { WETH, CONDUIT_ADDRESS } from "../constants";
 import { getProvider } from "../api";
 
 const WETH_ABI = [
@@ -43,7 +43,7 @@ export async function getWethAllowance(address) {
   if (!provider) return 0n;
   const browserProvider = new ethers.BrowserProvider(provider);
   const weth = new ethers.Contract(WETH, WETH_ABI, browserProvider);
-  return weth.allowance(address, SEAPORT_ADDRESS);
+  return weth.allowance(address, CONDUIT_ADDRESS);
 }
 
 export async function wrapEth(amountWei) {
@@ -59,9 +59,9 @@ export async function approveWeth(amount) {
   const signer = await getSigner();
   const { ethers } = await getEthers();
   const weth = new ethers.Contract(WETH, WETH_ABI, signer);
-  // Approve the exact requested amount. Seaport only spends what the
-  // order specifies, so there's no need for an inflated approval.
-  const tx = await weth.approve(SEAPORT_ADDRESS, amount);
+  // Approve the conduit (not Seaport directly). When orders use a
+  // non-zero conduitKey, Seaport pulls tokens through the conduit.
+  const tx = await weth.approve(CONDUIT_ADDRESS, amount);
   await tx.wait();
   return tx;
 }

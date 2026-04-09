@@ -1163,6 +1163,9 @@ body.theme-sovereign .wallet-connect-icon {
   border-radius: 10px; border: 1px solid rgba(200,170,100,0.04);
 }
 
+/* Collection Health Dashboard */
+.health-dashboard .analytics-panel { margin-bottom: 0; }
+
 /* Bar chart */
 .bar-chart { display: flex; flex-direction: column; gap: 6px; }
 .bar-row { display: flex; align-items: center; gap: 10px; }
@@ -1215,6 +1218,81 @@ body.theme-sovereign .wallet-connect-icon {
   flex-shrink: 0;
 }
 
+/* ═══ Depth Chart ═══ */
+.depth-chart-panel {
+  padding: 26px; background: linear-gradient(145deg, rgba(16, 16, 18, 0.5), rgba(10, 10, 12, 0.4));
+  border-radius: 16px; border: 1px solid rgba(111, 168, 220, 0.06);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  margin-bottom: 24px;
+}
+.depth-chart-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 16px;
+}
+.depth-chart-header h3 {
+  font-family: var(--display); font-size: 15px; font-weight: 600; color: var(--text);
+}
+.depth-chart-container {
+  position: relative; width: 100%;
+}
+.depth-chart-svg {
+  width: 100%; height: auto; display: block;
+}
+.depth-chart-tooltip {
+  position: absolute; pointer-events: none; z-index: 50;
+  background: rgba(16, 16, 18, 0.95); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 12px; min-width: 140px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-family: var(--mono); font-size: 9px; color: var(--text);
+}
+.depth-tooltip-row {
+  display: flex; justify-content: space-between; gap: 12px; padding: 2px 0;
+}
+.depth-tooltip-label {
+  color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em;
+}
+.depth-spread-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; margin-top: 12px;
+  background: rgba(200, 170, 100, 0.02); border: 1px solid rgba(200, 170, 100, 0.04);
+  border-radius: 10px;
+  font-family: var(--mono); font-size: 9px;
+}
+.depth-spread-label {
+  color: var(--text-dim); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.depth-spread-value {
+  font-weight: 600;
+}
+.depth-spread-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+}
+.depth-spread-health {
+  font-weight: 500;
+}
+.depth-chip {
+  font-family: var(--mono); font-size: 8px; letter-spacing: 0.06em;
+  padding: 4px 10px; border-radius: 6px; text-transform: uppercase;
+}
+.depth-chip--thick {
+  background: rgba(74, 222, 128, 0.1); color: var(--green); border: 1px solid rgba(74, 222, 128, 0.15);
+}
+.depth-chip--thin {
+  background: rgba(255, 100, 100, 0.1); color: var(--red); border: 1px solid rgba(255, 100, 100, 0.15);
+}
+.depth-chip--moderate {
+  background: rgba(251, 191, 36, 0.1); color: var(--yellow); border: 1px solid rgba(251, 191, 36, 0.15);
+}
+.depth-summary {
+  font-family: var(--mono); font-size: 10px; color: var(--text-dim);
+  line-height: 1.6; padding: 10px 0 0; letter-spacing: 0.02em;
+}
+@media (max-width: 640px) {
+  .depth-chart-panel { padding: 16px; }
+  .depth-spread-bar { flex-wrap: wrap; gap: 6px; }
+}
+
 /* ═══ Footer ═══ */
 .footer-full {
   position: relative; z-index: 1;
@@ -1263,6 +1341,7 @@ body.theme-sovereign .wallet-connect-icon {
   .modal-image-side { border-right: none; border-bottom: 1px solid var(--border); padding: 20px; }
   .traits-grid { grid-template-columns: repeat(2, 1fr); }
   .analytics-grid { grid-template-columns: 1fr; }
+  .health-dashboard > div:last-child { grid-template-columns: 1fr; }
   .listings-section > div:last-child { grid-template-columns: 1fr !important; }
 }
 
@@ -1570,6 +1649,85 @@ body.theme-sovereign .wallet-connect-icon {
 .sweep-stat-value {
   font-family: var(--mono); font-size: 14px; font-weight: 600;
 }
+
+/* Sweep Calculator — Pro Trading Features */
+.sweep-mode-toggle {
+  display: flex; gap: 4px; margin-bottom: 14px;
+  background: rgba(200, 170, 100, 0.04); border-radius: 8px;
+  padding: 3px; border: 1px solid var(--border);
+}
+.sweep-mode-btn {
+  flex: 1; font-family: var(--pixel); font-size: 9px;
+  letter-spacing: 0.06em; padding: 6px 0; border: none;
+  border-radius: 6px; cursor: pointer; transition: all 0.2s;
+  background: transparent; color: var(--text-dim);
+}
+.sweep-mode-btn.active {
+  background: rgba(212, 168, 67, 0.15); color: var(--gold);
+  border: 1px solid rgba(212, 168, 67, 0.2);
+}
+.sweep-mode-btn:hover:not(.active) { color: var(--text); }
+.sweep-filters { margin-bottom: 6px; }
+.sweep-section-label {
+  font-family: var(--pixel); font-size: 8px; color: var(--text-dim);
+  letter-spacing: 0.08em;
+}
+.sweep-micro-label {
+  font-family: var(--mono); font-size: 9px; color: var(--text-dim);
+  letter-spacing: 0.04em;
+}
+.sweep-select {
+  flex: 1; font-family: var(--mono); font-size: 10px;
+  color: var(--text); background: var(--surface, #111);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 8px; outline: none; cursor: pointer;
+  min-width: 0;
+}
+.sweep-select:focus { border-color: var(--gold); }
+.sweep-input {
+  flex: 1; font-family: var(--mono); font-size: 11px;
+  color: var(--text); background: var(--surface, #111);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 8px; outline: none; min-width: 0;
+}
+.sweep-input:focus { border-color: var(--gold); }
+.sweep-input-lg { font-size: 16px; padding: 8px 10px; }
+.sweep-input::-webkit-inner-spin-button,
+.sweep-input::-webkit-outer-spin-button {
+  -webkit-appearance: none; margin: 0;
+}
+.sweep-input[type="number"] { -moz-appearance: textfield; }
+.sweep-clear-btn {
+  font-family: var(--mono); font-size: 12px; color: var(--text-dim);
+  background: none; border: 1px solid var(--border); border-radius: 4px;
+  padding: 3px 7px; cursor: pointer; line-height: 1;
+}
+.sweep-clear-btn:hover { color: var(--text); border-color: var(--text-dim); }
+.sweep-depth-chart {
+  margin: 12px 0 8px; padding: 10px 12px;
+  background: rgba(200, 170, 100, 0.02); border-radius: 8px;
+  border: 1px solid rgba(200, 170, 100, 0.05);
+}
+.sweep-floor-impact {
+  margin: 8px 0; padding: 8px 12px;
+  background: rgba(74, 222, 128, 0.04); border-radius: 8px;
+  border: 1px solid rgba(74, 222, 128, 0.08);
+}
+.sweep-gas-compare {
+  margin: 8px 0; padding: 8px 12px;
+  background: rgba(111, 168, 220, 0.04); border-radius: 8px;
+  border: 1px solid rgba(111, 168, 220, 0.08);
+}
+.sweep-items-preview {
+  margin: 8px 0; padding: 8px 12px;
+  background: rgba(200, 170, 100, 0.02); border-radius: 8px;
+  border: 1px solid rgba(200, 170, 100, 0.05);
+}
+.sweep-queue-item {
+  display: flex; align-items: center; gap: 6px; padding: 3px 0;
+  border-bottom: 1px solid rgba(200, 170, 100, 0.04);
+}
+.sweep-queue-item:last-child { border-bottom: none; }
 
 /* ═══ Trait Explorer ═══ */
 .trait-explorer {

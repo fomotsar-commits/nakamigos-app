@@ -13,6 +13,7 @@
     "compute-rarity": "node scripts/compute-rarity.mjs"
   },
   "dependencies": {
+    "@opensea/stream-js": "^0.2.3",
     "@supabase/supabase-js": "^2.49.1",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-virtual": "^3.13.22",

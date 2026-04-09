@@ -12,6 +12,146 @@ import { getProvider } from "../api";
 
 const ORDERBOOK_API = "/api/orderbook";
 
+// ═══ FETCH NATIVE LISTINGS ═══
+// Query active native listings for a given contract address.
+
+export async function fetchNativeListings(contract, { sort = "price_eth", limit = 50 } = {}) {
+  if (!contract) return { orders: [], count: 0 };
+  const params = new URLSearchParams({
+    action: "query",
+    contract,
+    sort,
+    limit: String(limit),
+    status: "active",
+  });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${ORDERBOOK_API}?${params}`, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      return { orders: [], count: 0, error: err.error || "Failed to fetch" };
+    }
+    return await res.json();
+  } catch (e) {
+    clearTimeout(timeout);
+    if (e.name === "AbortError") return { orders: [], count: 0, error: "Request timed out" };
+    return { orders: [], count: 0, error: e.message };
+  }
+}
+
+// ═══ FULFILL NATIVE ORDER ═══
+// Buy an NFT from a native orderbook listing by calling Seaport directly.
+// The order was signed with EIP-712 for Seaport v1.5, so we can fulfillOrder on-chain.
+
+export async function fulfillNativeOrder(order) {
+  const ethProvider = getProvider();
+  if (!ethProvider) return { error: "no-wallet", message: "No wallet found" };
+
+  try {
+    const { ethers } = await import("ethers");
+    const provider = new ethers.BrowserProvider(ethProvider);
+    const signer = await provider.getSigner();
+    const buyerAddress = await signer.getAddress();
+
+    // Reconstruct the Seaport order from stored parameters + signature
+    const params = order.parameters;
+    if (!params || !order.signature) {
+      return { error: "invalid-order", message: "Order missing parameters or signature" };
+    }
+
+    // Calculate total payment (sum of all consideration amounts)
+    const totalWei = params.consideration.reduce(
+      (sum, item) => sum + BigInt(item.startAmount || "0"),
+      0n
+    );
+
+    // Build the Seaport fulfillOrder calldata
+    const seaportAbi = [
+      "function fulfillOrder((address offerer, address zone, (uint8 itemType, address token, uint256 identifierOrCriteria, uint256 startAmount, uint256 endAmount)[] offer, (uint8 itemType, address token, uint256 identifierOrCriteria, uint256 startAmount, uint256 endAmount, address recipient)[] consideration, uint8 orderType, uint256 startTime, uint256 endTime, bytes32 zoneHash, uint256 salt, bytes32 conduitKey, uint256 totalOriginalConsiderationItems) order, bytes32 fulfillerConduitKey) payable returns (bool fulfilled)",
+    ];
+    const seaport = new ethers.Contract(
+      order.protocol_address || SEAPORT_ADDRESS,
+      seaportAbi,
+      signer
+    );
+
+    const orderStruct = {
+      offerer: params.offerer,
+      zone: params.zone || "0x0000000000000000000000000000000000000000",
+      offer: params.offer.map(item => ({
+        itemType: item.itemType,
+        token: item.token,
+        identifierOrCriteria: BigInt(item.identifierOrCriteria || "0"),
+        startAmount: BigInt(item.startAmount || "0"),
+        endAmount: BigInt(item.endAmount || "0"),
+      })),
+      consideration: params.consideration.map(item => ({
+        itemType: item.itemType,
+        token: item.token,
+        identifierOrCriteria: BigInt(item.identifierOrCriteria || "0"),
+        startAmount: BigInt(item.startAmount || "0"),
+        endAmount: BigInt(item.endAmount || "0"),
+        recipient: item.recipient,
+      })),
+      orderType: params.orderType || 0,
+      startTime: BigInt(params.startTime),
+      endTime: BigInt(params.endTime),
+      zoneHash: params.zoneHash || "0x0000000000000000000000000000000000000000000000000000000000000000",
+      salt: BigInt(params.salt || "0"),
+      conduitKey: params.conduitKey || CONDUIT_KEY,
+      totalOriginalConsiderationItems: params.totalOriginalConsiderationItems || params.consideration.length,
+    };
+
+    // Send the fulfillOrder transaction
+    const tx = await seaport.fulfillOrder(
+      orderStruct,
+      "0x0000000000000000000000000000000000000000000000000000000000000000", // no conduit for buyer
+      { value: totalWei }
+    );
+
+    const receipt = await tx.wait();
+
+    // Mark order as filled in our backend
+    const fillMessage = `Fill order ${order.order_hash} tx ${tx.hash}`;
+    const fillSignature = await signer.signMessage(fillMessage);
+
+    const fillController = new AbortController();
+    const fillTimeout = setTimeout(() => fillController.abort(), 30000);
+    try {
+      await fetch(ORDERBOOK_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: fillController.signal,
+        body: JSON.stringify({
+          action: "fill",
+          orderHash: order.order_hash,
+          txHash: tx.hash,
+          signature: fillSignature,
+        }),
+      });
+      clearTimeout(fillTimeout);
+    } catch {
+      clearTimeout(fillTimeout);
+      // Non-critical: on-chain fill succeeded even if backend update fails
+      console.warn("Failed to update orderbook backend after fill, tx:", tx.hash);
+    }
+
+    return { success: true, hash: tx.hash, tx, receipt };
+  } catch (err) {
+    if (err.code === 4001 || err.code === "ACTION_REJECTED") {
+      return { error: "rejected", message: "Transaction cancelled by user" };
+    }
+    if (err.message?.includes("insufficient funds")) {
+      return { error: "insufficient", message: "Insufficient ETH balance" };
+    }
+    console.error("Native order fulfillment error:", err);
+    return { error: "failed", message: err.shortMessage || err.message || "Transaction failed" };
+  }
+}
+
 // ═══ CREATE NATIVE LISTING ═══
 // List an NFT on our orderbook at 0.5% fee (vs OpenSea 2.5%)
 

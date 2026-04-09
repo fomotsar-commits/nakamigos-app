@@ -3,6 +3,8 @@ import {
   CONTRACT, COLLECTIONS, COLLECTION_LORE, CHARACTER_TYPES,
   GNSS_SPECIES, JB_LEGENDARIES, TRAIT_LORE, FUN_FACTS,
 } from "../constants";
+import SpeciesEncyclopedia from "./SpeciesEncyclopedia";
+import JungleBayShowcase from "./JungleBayShowcase";
 
 function formatVol(n) {
   if (n == null) return null;
@@ -61,7 +63,7 @@ function SectionHeading({ children }) {
   );
 }
 
-export default function About({ stats }) {
+export default function About({ stats, onNavigateGallery, onFilterGallery }) {
   const collection = useActiveCollection();
   const slug = collection.slug;
   const isNakamigos = collection.contract.toLowerCase() === CONTRACT.toLowerCase();
@@ -252,134 +254,19 @@ export default function About({ stats }) {
         </div>
       )}
 
-      {/* ═══ GNSS: Species Grid ═══ */}
-      {isGnssArt && (
-        <div style={{ marginTop: 40 }}>
-          <SectionHeading>SPECIES TAXONOMY (23)</SectionHeading>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
-            {GNSS_SPECIES.map(({ name, letter, supply, subspecies, visualDescription, rarityTier }) => {
-              const tierColor = rarityTier === "legendary" ? "var(--gold)"
-                : rarityTier === "rare" ? "var(--naka-blue)"
-                : rarityTier === "uncommon" ? "var(--green)" : "var(--text-dim)";
-              return (
-                <div key={letter} style={{
-                  background: rarityTier === "legendary"
-                    ? "linear-gradient(135deg, rgba(200,168,80,0.12), rgba(200,168,80,0.04))"
-                    : "var(--surface)",
-                  border: rarityTier === "legendary" ? "1px solid rgba(200,168,80,0.25)" : "1px solid rgba(255,255,255,0.04)",
-                  borderRadius: 10, padding: "16px 14px",
-                }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <div style={{ fontFamily: "var(--display)", fontSize: 13, fontWeight: 600, color: tierColor }}>
-                      {name}
-                    </div>
-                    <span style={{
-                      fontFamily: "var(--mono)", fontSize: 8, padding: "2px 6px",
-                      borderRadius: 4, background: `${tierColor}15`, color: tierColor,
-                      textTransform: "uppercase",
-                    }}>
-                      {rarityTier}
-                    </span>
-                  </div>
-                  <div style={{ fontFamily: "var(--display)", fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6, marginBottom: 6 }}>
-                    {visualDescription}
-                  </div>
-                  <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: tierColor, letterSpacing: "0.04em" }}>
-                    {supply ? `${supply.toLocaleString()} beings` : "Supply TBD"}
-                    {subspecies.length > 0 && ` \u00b7 ${subspecies.length} subspecies`}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* ═══ GNSS: Species Encyclopedia ═══ */}
+      {isGnssArt && <SpeciesEncyclopedia />}
 
-      {/* ═══ GNSS: On-Chain Parameters ═══ */}
-      {isGnssArt && (
-        <div style={{ marginTop: 36 }}>
-          <SectionHeading>15 ON-CHAIN PARAMETERS</SectionHeading>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {GNSS_TRAIT_TAGS.map(trait => (
-              <span key={trait} style={{
-                fontFamily: "var(--mono)", fontSize: 10, padding: "5px 12px",
-                borderRadius: 6, background: "rgba(200,168,80,0.06)",
-                border: "1px solid rgba(200,168,80,0.12)", color: "var(--gold)",
-                letterSpacing: "0.03em",
-              }}>
-                {trait}
-              </span>
-            ))}
-          </div>
-          {TRAIT_LORE.gnssart?.traitParams && (
-            <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {Object.entries(TRAIT_LORE.gnssart.traitParams).map(([param, desc]) => (
-                <div key={param} style={{
-                  background: "var(--surface)", padding: "12px 14px", borderRadius: 8,
-                  border: "1px solid rgba(255,255,255,0.04)",
-                }}>
-                  <div style={{ fontFamily: "var(--display)", fontSize: 11, fontWeight: 600, color: "var(--text)", marginBottom: 4 }}>
-                    {param}
-                  </div>
-                  <div style={{ fontFamily: "var(--display)", fontSize: 10, color: "var(--text-dim)", lineHeight: 1.6 }}>
-                    {desc}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ═══ JUNGLE BAY: Rarest Traits ═══ */}
+      {/* ═══ JUNGLE BAY: Full Showcase ═══ */}
       {isJungleBay && (
-        <div style={{ marginTop: 40 }}>
-          <SectionHeading>RAREST TRAITS</SectionHeading>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-            {TRAIT_LORE.junglebay.rarestTraits.map(({ trait, category, count, percentage }) => (
-              <div key={trait} style={{
-                background: count <= 6
-                  ? "linear-gradient(135deg, rgba(200,168,80,0.12), rgba(200,168,80,0.04))"
-                  : "var(--surface)",
-                border: count <= 6 ? "1px solid rgba(200,168,80,0.25)" : "1px solid rgba(255,255,255,0.04)",
-                borderRadius: 10, padding: "16px 14px",
-              }}>
-                <div style={{ fontFamily: "var(--display)", fontSize: 13, fontWeight: 600, color: count <= 6 ? "var(--gold)" : "var(--text)", marginBottom: 4 }}>
-                  {trait}
-                </div>
-                <div style={{ fontFamily: "var(--mono)", fontSize: 9, color: "var(--text-muted)", letterSpacing: "0.04em", marginBottom: 4 }}>
-                  {category.toUpperCase()}
-                </div>
-                <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: count <= 6 ? "var(--gold)" : "var(--green)", letterSpacing: "0.04em" }}>
-                  {count} exist ({percentage}%)
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ═══ JUNGLE BAY: Legendary 1/1s ═══ */}
-      {isJungleBay && (
-        <div style={{ marginTop: 36 }}>
-          <SectionHeading>20 LEGENDARY 1/1 APES</SectionHeading>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {JB_LEGENDARIES.map(({ name, description }) => (
-              <span key={name} title={description} style={{
-                fontFamily: "var(--mono)", fontSize: 10, padding: "6px 12px",
-                borderRadius: 6, background: "linear-gradient(135deg, rgba(200,168,80,0.08), rgba(200,168,80,0.03))",
-                border: "1px solid rgba(200,168,80,0.18)", color: "var(--gold)",
-                letterSpacing: "0.03em", cursor: "default",
-              }}>
-                {name}
-              </span>
-            ))}
-          </div>
-        </div>
+        <JungleBayShowcase
+          onNavigateGallery={onNavigateGallery}
+          onFilterGallery={onFilterGallery}
+        />
       )}
 
       {/* ═══ ECOSYSTEM ═══ */}
-      {lore?.ecosystem?.length > 0 && (
+      {!isJungleBay && lore?.ecosystem?.length > 0 && (
         <div style={{ marginTop: 36 }}>
           <SectionHeading>ECOSYSTEM</SectionHeading>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>

@@ -1,7 +1,9 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
+import { useTradingMode, LITE_HIDDEN_ALL, LITE_HIDDEN_PRIMARY } from "../contexts/TradingModeContext";
 
 const PRIMARY_TABS = [
   { key: "gallery", label: "Gallery", icon: "\u229E" },
+  { key: "deals", label: "Deals", icon: "\uD83D\uDD25" },
   { key: "listings", label: "Floor", icon: "\uD83D\uDCB0" },
   { key: "activity", label: "Activity", icon: "\u26A1" },
   { key: "favorites", label: "Favs", icon: "\u2665" },
@@ -17,20 +19,31 @@ const MORE_TABS = [
   { key: "alerts", label: "Alerts" },
   { key: "chat", label: "Chat" },
   { key: "collection", label: "My NFTs" },
+  { key: "portfolio", label: "P&L" },
   { key: "history", label: "History" },
   { key: "whales", label: "Whales" },
   { key: "about", label: "About" },
 ];
 
 export default function MobileNav({ tab, onTabChange }) {
+  const { isLite } = useTradingMode();
   const [moreOpen, setMoreOpen] = useState(false);
+
+  const filteredPrimary = useMemo(
+    () => isLite ? PRIMARY_TABS.filter((t) => !LITE_HIDDEN_PRIMARY.has(t.key)) : PRIMARY_TABS,
+    [isLite],
+  );
+  const filteredMore = useMemo(
+    () => isLite ? MORE_TABS.filter((t) => !LITE_HIDDEN_ALL.has(t.key)) : MORE_TABS,
+    [isLite],
+  );
 
   const handleTab = useCallback((key) => {
     onTabChange(key);
     setMoreOpen(false);
   }, [onTabChange]);
 
-  const isMoreActive = MORE_TABS.some((t) => t.key === tab);
+  const isMoreActive = filteredMore.some((t) => t.key === tab);
 
   return (
     <>
@@ -59,7 +72,7 @@ export default function MobileNav({ tab, onTabChange }) {
             gridTemplateColumns: "repeat(3, 1fr)",
             gap: 6,
           }}>
-            {MORE_TABS.map((t) => (
+            {filteredMore.map((t) => (
               <button
                 key={t.key}
                 onClick={() => handleTab(t.key)}
@@ -120,7 +133,7 @@ export default function MobileNav({ tab, onTabChange }) {
           maxWidth: 480,
           margin: "0 auto",
         }}>
-          {PRIMARY_TABS.map((t) => (
+          {filteredPrimary.map((t) => (
             <button
               key={t.key}
               onClick={() => handleTab(t.key)}

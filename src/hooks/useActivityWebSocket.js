@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { CONTRACT } from "../constants";
+import { tagAlchemyEvent, mergeEventStreams } from "../lib/eventFeed";
 
 const ALCHEMY_KEY = import.meta.env.VITE_ALCHEMY_API_KEY || "demo";
 const WS_URL = ALCHEMY_KEY === "demo" ? null : `wss://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`;
@@ -61,7 +62,7 @@ function parseTransferLog(log) {
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 15000, 30000];
 
-export default function useActivityWebSocket(contractAddress = CONTRACT) {
+export default function useActivityWebSocket(contractAddress = CONTRACT, openSeaEvents = []) {
   const [liveActivities, setLiveActivities] = useState([]);
   const [isWebSocketConnected, setIsWebSocketConnected] = useState(false);
   const wsRef = useRef(null);
@@ -233,5 +234,17 @@ export default function useActivityWebSocket(contractAddress = CONTRACT) {
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
 
-  return { liveActivities, isWebSocketConnected };
+  // Merge Alchemy transfer events with any OpenSea stream events passed in
+  const mergedLiveActivities = useMemo(() => {
+    if (openSeaEvents.length === 0) {
+      return liveActivities.map(tagAlchemyEvent);
+    }
+    return mergeEventStreams(
+      openSeaEvents,
+      liveActivities.map(tagAlchemyEvent),
+      200
+    );
+  }, [liveActivities, openSeaEvents]);
+
+  return { liveActivities: mergedLiveActivities, isWebSocketConnected };
 }

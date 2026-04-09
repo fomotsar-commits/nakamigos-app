@@ -5,6 +5,7 @@ import NftImage from "./NftImage";
 import { Eth } from "./Icons";
 import { formatPrice } from "../lib/formatPrice";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import { useTradingMode } from "../contexts/TradingModeContext";
 
 const MIN_COL_GALLERY = 240;
 const MIN_COL_COMPACT = 180;
@@ -95,6 +96,7 @@ export default function VirtualGalleryGrid({
   const loadMoreCalledRef = useRef(false);
   const columns = useColumns(parentRef, viewMode);
   const collection = useActiveCollection();
+  const { isLite } = useTradingMode();
 
   const isGallery = viewMode === "gallery";
   const rowHeight = isGallery ? ROW_HEIGHT_GALLERY : ROW_HEIGHT_COMPACT;
@@ -222,6 +224,7 @@ export default function VirtualGalleryGrid({
                   onToggleFavorite={onToggleFavorite}
                   onAddToCart={onAddToCart}
                   collectionSupply={collection?.supply}
+                  isLiteMode={isLite}
                 />
               ))}
             </div>
@@ -241,6 +244,7 @@ const VirtualCard = memo(function VirtualCard({
   onToggleFavorite,
   onAddToCart,
   collectionSupply,
+  isLiteMode,
 }) {
   const [hovered, setHovered] = useState(false);
 
@@ -306,8 +310,8 @@ const VirtualCard = memo(function VirtualCard({
         />
         <div className="card-overlay" />
 
-        {/* Rank badge — show rank relative to collection supply; hide when approximate (partial data) */}
-        {nft.rank && !nft.rankApproximate && (
+        {/* Rank badge — show rank relative to collection supply; hide in Lite mode and when approximate (partial data) */}
+        {!isLiteMode && nft.rank && !nft.rankApproximate && (
           <div
             className={`card-rank-badge${collectionSupply && nft.rank <= collectionSupply * 0.25 ? " card-rank-top" : ""}`}
             title={`Rank ${nft.rank}${collectionSupply ? ` of ${collectionSupply.toLocaleString()}` : ""}`}

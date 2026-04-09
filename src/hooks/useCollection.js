@@ -3,6 +3,7 @@ import { fetchCollectionStats, fetchActivity } from "../api";
 import { FALLBACK_STATS, DEFAULT_COLLECTION } from "../constants";
 import { useActiveCollection } from "../contexts/CollectionContext";
 import useActivityWebSocket from "./useActivityWebSocket";
+import useOpenSeaStream from "./useOpenSeaStream";
 
 // Poll every 5 minutes when WebSocket is connected, 60s otherwise
 const POLL_INTERVAL_WS = 300000;
@@ -21,7 +22,20 @@ export default function useCollection() {
   const [activitiesEmpty, setActivitiesEmpty] = useState(false); // true when API returned 0 sales (not an error)
   const [isLive, setIsLive] = useState(false);
 
-  const { liveActivities, isWebSocketConnected } = useActivityWebSocket(collection.contract);
+  // OpenSea Stream — real-time marketplace events (listings, sales, bids, cancellations)
+  const openSea = useOpenSeaStream(collection.openseaSlug);
+
+  // Flatten all OpenSea event categories into a single array for merging
+  const allOpenSeaEvents = useMemo(
+    () => [...openSea.listings, ...openSea.sales, ...openSea.bids, ...openSea.cancellations],
+    [openSea.listings, openSea.sales, openSea.bids, openSea.cancellations]
+  );
+
+  // Alchemy WebSocket (on-chain transfers) — now also merges OpenSea events
+  const { liveActivities, isWebSocketConnected } = useActivityWebSocket(
+    collection.contract,
+    allOpenSeaEvents
+  );
 
   // Reset stats when switching collections so stale data doesn't bleed across
   useEffect(() => {
@@ -102,5 +116,6 @@ export default function useCollection() {
     activitiesEmpty,
     isLive,
     isWebSocketConnected,
-  }), [stats, mergedActivities, activitiesLoading, activitiesEmpty, isLive, isWebSocketConnected]);
+    isOpenSeaConnected: openSea.isConnected,
+  }), [stats, mergedActivities, activitiesLoading, activitiesEmpty, isLive, isWebSocketConnected, openSea.isConnected]);
 }

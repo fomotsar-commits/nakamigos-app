@@ -7,6 +7,7 @@ import { Eth } from "./Icons";
 import AnimatedCard from "./AnimatedCard";
 import Skeleton from "./Skeleton";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import BulkListingWizard from "./BulkListingWizard";
 
 function timeLeft(expiry) {
   if (!expiry) return "";
@@ -28,6 +29,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
   const [loadingListings, setLoadingListings] = useState(false);
   const [cancelling, setCancelling] = useState(null);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [bulkListOpen, setBulkListOpen] = useState(false);
   // Monotonic counter to discard stale retry responses after collection switch
   const retryGenRef = useRef(0);
 
@@ -196,17 +198,30 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
           </div>
         </div>
         {tokens.length > 0 && (
-          <button
-            onClick={handleExport}
-            style={{
-              fontFamily: "var(--mono)", fontSize: 10, padding: "8px 16px",
-              borderRadius: 8, border: "1px solid var(--border)",
-              background: "var(--surface-glass)", color: "var(--text-dim)",
-              cursor: "pointer", letterSpacing: "0.04em",
-            }}
-          >
-            Export CSV
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={() => setBulkListOpen(true)}
+              style={{
+                fontFamily: "var(--mono)", fontSize: 10, padding: "8px 16px",
+                borderRadius: 8, border: "1px solid var(--naka-blue)",
+                background: "rgba(111,168,220,0.1)", color: "var(--naka-blue)",
+                cursor: "pointer", letterSpacing: "0.04em", fontWeight: 600,
+              }}
+            >
+              Bulk List
+            </button>
+            <button
+              onClick={handleExport}
+              style={{
+                fontFamily: "var(--mono)", fontSize: 10, padding: "8px 16px",
+                borderRadius: 8, border: "1px solid var(--border)",
+                background: "var(--surface-glass)", color: "var(--text-dim)",
+                cursor: "pointer", letterSpacing: "0.04em",
+              }}
+            >
+              Export CSV
+            </button>
+          </div>
         )}
       </div>
 
@@ -408,6 +423,18 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
             </div>
           )}
         </>
+      )}
+
+      {bulkListOpen && (
+        <BulkListingWizard
+          tokens={tokens}
+          wallet={wallet}
+          onClose={() => setBulkListOpen(false)}
+          addToast={addToast}
+          onConnect={onConnect}
+          stats={stats}
+          listingMap={listingMap}
+        />
       )}
     </section>
   );
